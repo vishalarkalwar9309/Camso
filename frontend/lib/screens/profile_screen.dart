@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../app.dart';
+import '../components/camso_state_widgets.dart';
+import '../core/auth/auth_service.dart';
+import '../core/utils/ui_feedback.dart';
 import '../data/mock_data.dart';
 import '../models/app_role.dart';
 import '../state/app_state.dart';
@@ -14,21 +18,58 @@ import 'contact_page_screen.dart';
 import 'dealer_portal_screen.dart';
 import 'distributor_portal_screen.dart';
 import 'employee_portal_screen.dart';
-import 'home_screen.dart';
 import 'language_screen.dart';
 import 'legal_screen.dart';
 import 'login_screen.dart';
 import 'notifications_screen.dart';
 import 'oem_portal_screen.dart';
 import 'product_updates_screen.dart';
+import 'register_screen.dart';
 import 'settings_screen.dart';
 
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  bool _signingOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final state = context.read<AppState>();
+      if (state.loggedIn) {
+        state.refreshUserProfile();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
+
+    if (state.isRoleLoading) {
+      return Scaffold(
+        backgroundColor: AppColors.bg,
+        body: SafeArea(
+          child: Column(
+            children: [
+              _buildHeader(context, state),
+              const Expanded(
+                child: Center(
+                  child: CircularProgressIndicator(color: AppColors.blue),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     final currentLang = languages.firstWhere(
       (l) => l['code'] == state.language,
@@ -51,84 +92,115 @@ class ProfileScreen extends StatelessWidget {
     AppState state,
     Map<String, String> currentLang,
   ) {
+    final bookmarkCountText = state.trFormat(
+      'prof_items_count',
+      {'count': '${state.bookmarks.length}'},
+    );
+
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
         child: Column(
           children: [
-            _buildHeader(context),
+            _buildHeader(context, state),
             Expanded(
               child: ListView(
+                key: const ValueKey('profile_guest_list'),
                 padding: const EdgeInsets.only(bottom: 24),
                 children: [
                   // Sign-in Prompt Card
                   Container(
                     margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                     padding: const EdgeInsets.all(22),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppColors.border),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 16,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        children: [
-                          Container(
-                            width: 60,
-                            height: 60,
-                            decoration: const BoxDecoration(
-                              color: AppColors.lightBlue,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.person_outline,
-                              size: 30,
-                              color: AppColors.blue,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            state.tr('prof_guest_title'),
-                            style: AppTypography.heading(16),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            state.tr('prof_guest_subtitle'),
-                            textAlign: TextAlign.center,
-                            style: AppTypography.body(11, color: AppColors.muted),
-                          ),
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 44,
-                            child: ElevatedButton(
-                              onPressed: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => const LoginScreen(),
-                                  ),
-                                );
-                              },
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.blue,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              child: Text(state.tr('prof_sign_in')),
-                            ),
-                          ),
-                        ],
-                      ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppColors.border),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.08),
+                          blurRadius: 16,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
                     ),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 60,
+                          height: 60,
+                          decoration: const BoxDecoration(
+                            color: AppColors.lightBlue,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.person_outline,
+                            size: 30,
+                            color: AppColors.blue,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          state.tr('prof_guest_title'),
+                          style: AppTypography.heading(16),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          state.tr('prof_guest_subtitle'),
+                          textAlign: TextAlign.center,
+                          style: AppTypography.body(11, color: AppColors.muted),
+                        ),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 44,
+                          child: ElevatedButton(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const LoginScreen(),
+                                ),
+                              );
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.blue,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: Text(state.tr('prof_sign_in')),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 42,
+                          child: OutlinedButton(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const RegisterScreen(),
+                                ),
+                              );
+                            },
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.blue,
+                              side: const BorderSide(color: AppColors.border),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: Text(state.tr('auth_create_account')),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 20),
 
                   // Quick Demo Role Switcher
                   Padding(
@@ -136,7 +208,7 @@ class ProfileScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _sectionTitle('TEST DIFFERENT APPLICATION ROLES'),
+                        _sectionTitle(state.tr('sec_test_roles')),
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
@@ -148,7 +220,7 @@ class ProfileScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Tap any role below for instant 1-click test login:',
+                                state.tr('prof_test_roles_hint'),
                                 style: AppTypography.body(11, color: AppColors.muted),
                               ),
                               const SizedBox(height: 10),
@@ -178,30 +250,43 @@ class ProfileScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _sectionTitle('CONTENT & PREFERENCES'),
+                        _sectionTitle(state.tr('sec_content_prefs')),
                         _menuCard(
                           context,
                           items: [
                             _MenuItem(
-                              label: 'Language',
+                              label: state.tr('prof_language'),
                               value: currentLang['name'] ?? 'English',
                               screen: 'language',
                             ),
                             _MenuItem(
-                              label: 'Saved Bookmarks',
-                              value: '${state.bookmarks.length} items',
+                              label: state.tr('prof_saved_bookmarks'),
+                              value: bookmarkCountText,
                               screen: 'bookmarks',
+                            ),
+                            _MenuItem(
+                              label: state.tr('prof_app_settings'),
+                              screen: 'settings',
                             ),
                           ],
                         ),
                         const SizedBox(height: 20),
-                        _sectionTitle('MORE'),
+                        _sectionTitle(state.tr('sec_more')),
                         _menuCard(
                           context,
-                          items: const [
-                            _MenuItem(label: 'About CAMSO by CEAT', screen: 'about'),
-                            _MenuItem(label: 'Contact Support', screen: 'contact'),
-                            _MenuItem(label: 'Legal & Privacy Notice', screen: 'legal'),
+                          items: [
+                            _MenuItem(
+                              label: state.tr('prof_about_ceat'),
+                              screen: 'about',
+                            ),
+                            _MenuItem(
+                              label: state.tr('prof_contact_support'),
+                              screen: 'contact',
+                            ),
+                            _MenuItem(
+                              label: state.tr('prof_legal_privacy'),
+                              screen: 'legal',
+                            ),
                           ],
                         ),
                       ],
@@ -233,82 +318,199 @@ class ProfileScreen extends StatelessWidget {
       body: SafeArea(
         child: Column(
           children: [
-            _buildHeader(context),
+            _buildHeader(context, state),
+            if (state.profileLoading)
+              const LinearProgressIndicator(
+                color: AppColors.orange,
+                minHeight: 2,
+              ),
             Expanded(
               child: ListView(
+                key: const ValueKey('profile_user_list'),
                 padding: const EdgeInsets.only(bottom: 24),
                 children: [
-                  // Profile Identity Card
-                  Container(
-                    margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                      padding: const EdgeInsets.all(18),
+                  if (state.profileError != null)
+                    Container(
+                      margin: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppColors.border),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 16,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFFECACA)),
                       ),
                       child: Row(
                         children: [
-                          Container(
-                            width: 54,
-                            height: 54,
-                            decoration: const BoxDecoration(
-                              color: AppColors.blue,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Center(
-                              child: Text(
-                                initials,
-                                style: AppTypography.heading(18,
-                                    color: Colors.white, weight: FontWeight.w700),
+                          const Icon(
+                            Icons.error_outline,
+                            size: 16,
+                            color: Color(0xFFEF4444),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              state.profileError!,
+                              style: AppTypography.body(
+                                11,
+                                color: const Color(0xFFB91C1C),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  state.userDisplayName,
-                                  style: AppTypography.body(14, weight: FontWeight.w700),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  state.userEmail ?? state.organizationName ?? '',
-                                  style: AppTypography.body(11, color: AppColors.muted),
-                                ),
-                                const SizedBox(height: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: _getRoleBadgeColor(role),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    state.roleLabel.toUpperCase(),
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.5,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                          TextButton(
+                            onPressed: state.refreshUserProfile,
+                            child: Text(state.tr('home_retry')),
                           ),
                         ],
                       ),
                     ),
+
+                  // Profile Identity Card
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppColors.border),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.08),
+                          blurRadius: 16,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 54,
+                              height: 54,
+                              decoration: const BoxDecoration(
+                                color: AppColors.blue,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  initials,
+                                  style: AppTypography.heading(
+                                    18,
+                                    color: Colors.white,
+                                    weight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          state.userDisplayName,
+                                          style: AppTypography.body(
+                                            14,
+                                            weight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: state.tr('prof_edit_profile'),
+                                        onPressed: () =>
+                                            _openEditProfileDialog(context, state),
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 32,
+                                          minHeight: 32,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 18,
+                                          color: AppColors.blue,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if ((state.userEmail ?? '').isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      state.userEmail!,
+                                      style: AppTypography.body(
+                                        11,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                  if ((state.userPhone ?? '').isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      state.userPhone!,
+                                      style: AppTypography.body(
+                                        11,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                  if ((state.organizationName ?? '').isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      state.organizationName!,
+                                      style: AppTypography.body(
+                                        11,
+                                        color: AppColors.body,
+                                        weight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                  if (state.profileCreatedAt != null) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${state.tr('prof_member_since')}: ${state.formatDate(state.profileCreatedAt!)}',
+                                      style: AppTypography.body(
+                                        10,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: _getRoleBadgeColor(
+                                        role,
+                                        isEndUser: state.isEndUserSession,
+                                      ),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      state.roleLabel.toUpperCase(),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
 
                   const SizedBox(height: 12),
 
@@ -321,7 +523,7 @@ class ProfileScreen extends StatelessWidget {
                           child: _statCard(
                             context,
                             value: state.bookmarks.length.toString(),
-                            label: 'Bookmarks',
+                            label: state.tr('prof_bookmarks_stat'),
                             onTap: () {
                               Navigator.push(
                                 context,
@@ -337,7 +539,7 @@ class ProfileScreen extends StatelessWidget {
                           child: _statCard(
                             context,
                             value: '${state.unreadCount}',
-                            label: 'Unread Alerts',
+                            label: state.tr('prof_unread_alerts'),
                             onTap: () {
                               Navigator.push(
                                 context,
@@ -352,13 +554,15 @@ class ProfileScreen extends StatelessWidget {
                     ),
                   ),
 
+                  const SizedBox(height: 14),
+
                   // Role-Specific Primary Portal Card
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: _buildRolePortalActionCard(context, state),
                   ),
 
-                  const SizedBox(height: 14),
+                  if (!state.isEndUserSession) const SizedBox(height: 14),
 
                   // Activity Card
                   Padding(
@@ -368,13 +572,13 @@ class ProfileScreen extends StatelessWidget {
 
                   const SizedBox(height: 18),
 
-                  // Role Switcher Bar for Seamless Pair-Programming & Evaluation
+                  // Role Switcher Bar for Evaluation
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _sectionTitle('ROLE PREVIEW SWITCHER'),
+                        _sectionTitle(state.tr('sec_role_preview')),
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
@@ -386,8 +590,11 @@ class ProfileScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Switch role view immediately to verify access rules:',
-                                style: AppTypography.body(11, color: AppColors.muted),
+                                state.tr('prof_switch_role_hint'),
+                                style: AppTypography.body(
+                                  11,
+                                  color: AppColors.muted,
+                                ),
                               ),
                               const SizedBox(height: 8),
                               Wrap(
@@ -433,12 +640,15 @@ class ProfileScreen extends StatelessWidget {
                             ),
                             _MenuItem(
                               label: state.tr('prof_product_updates'),
-                              value: 'Active',
+                              value: state.tr('prof_active'),
                               screen: 'product-updates',
                             ),
                             _MenuItem(
                               label: state.tr('prof_notifications'),
-                              value: '${state.unreadCount} unread',
+                              value: state.trFormat(
+                                'prof_unread_count',
+                                {'count': '${state.unreadCount}'},
+                              ),
                               screen: 'notifications',
                             ),
                           ],
@@ -450,10 +660,22 @@ class ProfileScreen extends StatelessWidget {
                         _menuCard(
                           context,
                           items: [
-                            _MenuItem(label: state.tr('prof_about'), screen: 'about'),
-                            _MenuItem(label: state.tr('prof_contact'), screen: 'contact'),
-                            _MenuItem(label: state.tr('prof_legal'), screen: 'legal'),
-                            const _MenuItem(label: 'App Settings', screen: 'settings'),
+                            _MenuItem(
+                              label: state.tr('prof_about'),
+                              screen: 'about',
+                            ),
+                            _MenuItem(
+                              label: state.tr('prof_contact'),
+                              screen: 'contact',
+                            ),
+                            _MenuItem(
+                              label: state.tr('prof_legal'),
+                              screen: 'legal',
+                            ),
+                            _MenuItem(
+                              label: state.tr('prof_app_settings'),
+                              screen: 'settings',
+                            ),
                           ],
                         ),
 
@@ -464,7 +686,9 @@ class ProfileScreen extends StatelessWidget {
                           width: double.infinity,
                           height: 48,
                           child: OutlinedButton(
-                            onPressed: () => _confirmSignOut(context, state),
+                            onPressed: _signingOut
+                                ? null
+                                : () => _confirmSignOut(context, state),
                             style: OutlinedButton.styleFrom(
                               backgroundColor: const Color(0xFFFEE2E2),
                               foregroundColor: const Color(0xFFEF4444),
@@ -473,12 +697,23 @@ class ProfileScreen extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            child: Text(
-                              state.tr('prof_sign_out').toUpperCase(),
-                              style: AppTypography.body(12,
-                                  color: const Color(0xFFEF4444),
-                                  weight: FontWeight.w700),
-                            ),
+                            child: _signingOut
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Color(0xFFEF4444),
+                                    ),
+                                  )
+                                : Text(
+                                    state.tr('prof_sign_out').toUpperCase(),
+                                    style: AppTypography.body(
+                                      12,
+                                      color: const Color(0xFFEF4444),
+                                      weight: FontWeight.w700,
+                                    ),
+                                  ),
                           ),
                         ),
                       ],
@@ -494,7 +729,7 @@ class ProfileScreen extends StatelessWidget {
   }
 
   // Header Bar
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildHeader(BuildContext context, AppState state) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 8, 20, 14),
@@ -502,13 +737,14 @@ class ProfileScreen extends StatelessWidget {
       child: Row(
         children: [
           IconButton(
-            tooltip: 'Home',
+            tooltip: state.tr('nav_home'),
             onPressed: () {
               if (Navigator.of(context).canPop()) {
                 Navigator.of(context).pop();
               } else {
+                state.setTab(0);
                 Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (_) => const HomeScreen()),
+                  MaterialPageRoute(builder: (_) => const MainNavigation()),
                   (route) => false,
                 );
               }
@@ -517,14 +753,36 @@ class ProfileScreen extends StatelessWidget {
           ),
           const SizedBox(width: 4),
           Text(
-            'PROFILE',
-            style: AppTypography.heading(24,
-                    color: Colors.white, weight: FontWeight.w800)
-                .copyWith(letterSpacing: 1.5),
+            state.tr('header_profile'),
+            style: AppTypography.heading(
+              24,
+              color: Colors.white,
+              weight: FontWeight.w800,
+            ).copyWith(letterSpacing: 1.5),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _openEditProfileDialog(
+    BuildContext context,
+    AppState state,
+  ) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _EditProfileDialog(state: state),
+    );
+    if (saved == true && context.mounted) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(state.tr('prof_edit_success')),
+          backgroundColor: AppColors.blue,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   // Primary Role Action Card
@@ -650,8 +908,10 @@ class ProfileScreen extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       subtitle,
-                      style: AppTypography.body(11,
-                          color: Colors.white.withValues(alpha: 0.8)),
+                      style: AppTypography.body(
+                        11,
+                        color: Colors.white.withValues(alpha: 0.8),
+                      ),
                     ),
                   ],
                 ),
@@ -690,8 +950,11 @@ class ProfileScreen extends StatelessWidget {
                   color: AppColors.lightBlue,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(Icons.show_chart_outlined,
-                    color: AppColors.blue, size: 20),
+                child: const Icon(
+                  Icons.show_chart_outlined,
+                  color: AppColors.blue,
+                  size: 20,
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -699,12 +962,12 @@ class ProfileScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Account Activity & Saved Calculations',
+                      state.tr('prof_activity_title'),
                       style: AppTypography.body(13, weight: FontWeight.w600),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'History, searches, and saved pressure calculations',
+                      state.tr('prof_activity_subtitle'),
                       style: AppTypography.body(10, color: AppColors.muted),
                     ),
                   ],
@@ -719,8 +982,12 @@ class ProfileScreen extends StatelessWidget {
   }
 
   Widget _demoPill(
-      BuildContext context, AppState state, AppRole role, String label) {
-    final isCurrent = state.role == role;
+    BuildContext context,
+    AppState state,
+    AppRole role,
+    String label,
+  ) {
+    final isCurrent = !state.isEndUserSession && state.role == role;
     return GestureDetector(
       onTap: () {
         if (role == AppRole.guest) {
@@ -730,7 +997,9 @@ class ProfileScreen extends StatelessWidget {
         }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Switched to ${role.label} mode.'),
+            content: Text(
+              state.trFormat('prof_switched_role', {'role': role.label}),
+            ),
             duration: const Duration(seconds: 1),
           ),
         );
@@ -778,8 +1047,11 @@ class ProfileScreen extends StatelessWidget {
             children: [
               Text(
                 value,
-                style: AppTypography.heading(22,
-                    color: AppColors.blue, weight: FontWeight.w700),
+                style: AppTypography.heading(
+                  22,
+                  color: AppColors.blue,
+                  weight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
@@ -798,9 +1070,11 @@ class ProfileScreen extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4, bottom: 8),
       child: Text(
         title,
-        style: AppTypography.body(11,
-                color: AppColors.muted, weight: FontWeight.w700)
-            .copyWith(letterSpacing: 1.1),
+        style: AppTypography.body(
+          11,
+          color: AppColors.muted,
+          weight: FontWeight.w700,
+        ).copyWith(letterSpacing: 1.1),
       ),
     );
   }
@@ -826,12 +1100,15 @@ class ProfileScreen extends StatelessWidget {
               child: InkWell(
                 onTap: () => _openMenuItem(context, item.screen),
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 15,
+                  ),
                   decoration: BoxDecoration(
                     border: index < items.length - 1
                         ? const Border(
-                            bottom: BorderSide(color: Color(0xFFF2F4F8)))
+                            bottom: BorderSide(color: Color(0xFFF2F4F8)),
+                          )
                         : null,
                   ),
                   child: Row(
@@ -839,8 +1116,10 @@ class ProfileScreen extends StatelessWidget {
                       Expanded(
                         child: Text(
                           item.label,
-                          style: AppTypography.body(13,
-                              color: const Color(0xFF333333)),
+                          style: AppTypography.body(
+                            13,
+                            color: const Color(0xFF333333),
+                          ),
                         ),
                       ),
                       if (item.value != null && item.value!.isNotEmpty)
@@ -848,12 +1127,17 @@ class ProfileScreen extends StatelessWidget {
                           padding: const EdgeInsets.only(right: 8),
                           child: Text(
                             item.value!,
-                            style: AppTypography.body(11,
-                                color: AppColors.muted),
+                            style: AppTypography.body(
+                              11,
+                              color: AppColors.muted,
+                            ),
                           ),
                         ),
-                      const Icon(Icons.chevron_right,
-                          size: 18, color: Color(0xFFC8CEDF)),
+                      const Icon(
+                        Icons.chevron_right,
+                        size: 18,
+                        color: Color(0xFFC8CEDF),
+                      ),
                     ],
                   ),
                 ),
@@ -898,47 +1182,47 @@ class ProfileScreen extends StatelessWidget {
     }
   }
 
-  void _confirmSignOut(BuildContext context, AppState state) {
-    showDialog<void>(
-      context: context,
-      builder: (dContext) => AlertDialog(
-        title: const Text('Log out of account?'),
-        content: const Text(
-          'You will return to a Guest session. Your local bookmarks will be preserved.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dContext),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFEF4444),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () {
-              Navigator.pop(dContext);
-              state.signOut();
-            },
-            child: const Text('Log Out'),
-          ),
-        ],
-      ),
+  Future<void> _confirmSignOut(BuildContext context, AppState state) async {
+    final confirmed = await CamsoConfirmationDialog.show(
+      context,
+      title: state.tr('prof_logout_title'),
+      message: state.tr('prof_logout_message'),
+      confirmLabel: state.tr('prof_logout_confirm'),
+      cancelLabel: state.tr('btn_cancel'),
+      isDestructive: true,
     );
+    if (confirmed && mounted) {
+      await _performSignOut(state);
+    }
+  }
+
+  Future<void> _performSignOut(AppState state) async {
+    setState(() => _signingOut = true);
+    try {
+      await state.signOut();
+      if (!mounted) return;
+      setState(() => _signingOut = false);
+      CamsoFeedback.showSuccess(context, state.tr('prof_logout_success'));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _signingOut = false);
+      CamsoFeedback.showError(context, state.tr('prof_logout_failed'));
+    }
   }
 
   String _getInitials(String name) {
-    final parts = name.trim().split(' ');
+    final parts = name.trim().split(' ').where((p) => p.isNotEmpty).toList();
     if (parts.length >= 2) {
       return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
     }
-    if (parts.isNotEmpty && parts[0].isNotEmpty) {
+    if (parts.isNotEmpty) {
       return parts[0][0].toUpperCase();
     }
     return 'U';
   }
 
-  Color _getRoleBadgeColor(AppRole role) {
+  Color _getRoleBadgeColor(AppRole role, {bool isEndUser = false}) {
+    if (isEndUser) return AppColors.blue;
     switch (role) {
       case AppRole.admin:
         return AppColors.blue;
@@ -966,4 +1250,116 @@ class _MenuItem {
     this.value,
     required this.screen,
   });
+}
+
+class _EditProfileDialog extends StatefulWidget {
+  final AppState state;
+
+  const _EditProfileDialog({required this.state});
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  late final TextEditingController _controller;
+  String? _validationError;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.state.userDisplayName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final text = _controller.text.trim();
+    if (text.isEmpty) {
+      setState(() {
+        _validationError = widget.state.tr('prof_edit_name_required');
+      });
+      return;
+    }
+    if (text.length > 100) {
+      setState(() {
+        _validationError = widget.state.tr('auth_display_name_max');
+      });
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _validationError = null;
+    });
+
+    try {
+      await widget.state.updateProfileDisplayName(text);
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _validationError = e is AuthException
+            ? e.message
+            : widget.state.tr('prof_edit_failed');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.state.tr('prof_edit_profile')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.state.tr('prof_display_name'),
+            style: AppTypography.body(11, color: AppColors.muted),
+          ),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _controller,
+            enabled: !_saving,
+            decoration: InputDecoration(
+              hintText: widget.state.tr('auth_display_name_hint'),
+              errorText: _validationError,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context, false),
+          child: Text(widget.state.tr('btn_cancel')),
+        ),
+        ElevatedButton(
+          onPressed: _saving ? null : _save,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.blue,
+            foregroundColor: Colors.white,
+          ),
+          child: _saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : Text(widget.state.tr('btn_save')),
+        ),
+      ],
+    );
+  }
 }

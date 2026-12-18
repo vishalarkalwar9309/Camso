@@ -39,6 +39,8 @@ class _AboutScreenState extends State<AboutScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+
     return Scaffold(
       backgroundColor: AppColors.bg,
 
@@ -77,7 +79,7 @@ class _AboutScreenState extends State<AboutScreen> {
                   const SizedBox(width: 8),
 
                   Text(
-                    'ABOUT CAMSO',
+                    state.tr('header_about'),
                     style: AppTypography.heading(24).copyWith(
                       color: Colors.white,
                       fontWeight: FontWeight.w800,
@@ -211,7 +213,7 @@ class _AboutScreenState extends State<AboutScreen> {
                           // ==================================================
 
                           _sectionCard(
-                            title: 'OUR MISSION',
+                            title: state.tr('about_mission'),
                             child: Text(
                               'CAMSO by CEAT is dedicated to engineering '
                               'world-class tires and tracks for compact '

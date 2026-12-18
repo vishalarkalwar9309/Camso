@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/api/api_client.dart';
 import '../data/mock_data.dart' as mock;
 import '../models/product.dart';
@@ -23,6 +24,8 @@ class BookmarkException implements Exception {
 /// - DELETE /api/v1/bookmarks/:id
 /// - POST   /api/v1/bookmarks/sync   { guest_token }
 class BookmarkRepository {
+  static const String localGuestBookmarksKey = 'camso_guest_bookmarks';
+
   final ApiClient _apiClient;
 
   BookmarkRepository({ApiClient? apiClient}) : _apiClient = apiClient ?? ApiClient();
@@ -30,6 +33,23 @@ class BookmarkRepository {
   final Set<String> _bookmarkedIds = <String>{};
 
   Set<String> get currentIds => Set.unmodifiable(_bookmarkedIds);
+
+  Future<Set<String>> loadLocalGuestBookmarks() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(localGuestBookmarksKey) ?? const <String>[];
+      return list.where((e) => e.trim().isNotEmpty).toSet();
+    } catch (_) {
+      return <String>{};
+    }
+  }
+
+  Future<void> saveLocalGuestBookmarks(Set<String> ids) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(localGuestBookmarksKey, ids.toList());
+    } catch (_) {}
+  }
 
   /// Fetch IDs of bookmarked products for user or guest device.
   Future<Set<String>> getBookmarks({bool isAuthenticated = false, String? deviceId}) async {
@@ -146,16 +166,29 @@ class BookmarkRepository {
   bool isBookmarked(String id) => _bookmarkedIds.contains(id);
 
   /// Synchronize guest bookmarks into registered user account on login.
-  Future<void> syncBookmarks(Set<String> guestIds, {String? guestToken, String? deviceId}) async {
+  /// Returns `true` if synchronization succeeded, `false` if it failed.
+  Future<bool> syncBookmarks(Set<String> guestIds, {String? guestToken, String? deviceId}) async {
     _bookmarkedIds.addAll(guestIds);
+    if (guestIds.isEmpty) return true;
     try {
       final body = <String, dynamic>{
         'product_ids': guestIds.toList(),
       };
-      if (guestToken != null) body['guest_token'] = guestToken;
-      if (deviceId != null) body['device_id'] = deviceId;
-      await _apiClient.post('/bookmarks/sync', body: body, timeout: const Duration(milliseconds: 3000));
-    } catch (_) {}
+      if (guestToken != null && guestToken.trim().isNotEmpty) {
+        body['guest_token'] = guestToken.trim();
+      }
+      if (deviceId != null && deviceId.trim().isNotEmpty) {
+        body['device_id'] = deviceId.trim();
+      }
+      final res = await _apiClient.post(
+        '/bookmarks/sync',
+        body: body,
+        timeout: const Duration(milliseconds: 3000),
+      );
+      return res.isSuccess;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Isolated demo bookmarks for offline test environments only.

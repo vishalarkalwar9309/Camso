@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../core/utils/ui_feedback.dart';
 import '../models/faq_item.dart';
 import '../state/app_state.dart';
 import '../theme/colors.dart';
@@ -60,7 +61,7 @@ class _FAQScreenState extends State<FAQScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          errorMessage = e.toString();
+          errorMessage = CamsoFeedback.sanitizeError(e);
           isLoading = false;
         });
       }

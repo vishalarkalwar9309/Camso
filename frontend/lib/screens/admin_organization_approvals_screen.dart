@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/utils/ui_feedback.dart';
 import '../state/app_state.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
@@ -47,7 +48,7 @@ class _AdminOrganizationApprovalsScreenState extends State<AdminOrganizationAppr
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorMessage = e.toString();
+          _errorMessage = CamsoFeedback.sanitizeError(e);
           _isLoading = false;
         });
       }

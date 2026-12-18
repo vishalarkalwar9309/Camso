@@ -17,6 +17,13 @@ dependencies:
   flutter_map: ^8.3.2
   latlong2: ^0.9.1
   geolocator: ^14.0.2
+  speech_to_text: ^7.5.0
+  image_picker: ^1.2.4
+  path_provider: ^2.1.6
+  share_plus: ^13.3.1
+  open_filex: ^5.0.0
+  video_player: ^2.14.1
+  chewie: ^1.17.4
 
 flutter:
   uses-material-design: true

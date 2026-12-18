@@ -192,6 +192,41 @@ class ContentRepository {
     );
   }
 
+  /// Fetch geo-assigned Regional Customer Service Representative contact by country.
+  ///
+  /// Consumes `GET /api/v1/dealers/csr-contact?country=<CC>`. Returns `null` when
+  /// no CSR contact is registered for [country] (404/400) without inventing data.
+  Future<Map<String, dynamic>?> getCsrContact({required String country}) async {
+    final trimmed = country.trim();
+    if (trimmed.isEmpty) return null;
+
+    final res = await _apiClient.get(
+      '/dealers/csr-contact',
+      queryParams: {'country': trimmed},
+    );
+
+    if (res.isSuccess && res.data is Map) {
+      return Map<String, dynamic>.from(res.data as Map);
+    }
+
+    if (res.statusCode == 404 || res.statusCode == 400) {
+      return null;
+    }
+
+    if (res.statusCode == 0 || res.statusCode == 408) {
+      throw const ContentException(
+        'Network connection failed. Could not load regional CSR contact.',
+        statusCode: 0,
+        isNetworkError: true,
+      );
+    }
+
+    throw ContentException(
+      res.errorMessage ?? 'Failed to load regional CSR contact (${res.statusCode}).',
+      statusCode: res.statusCode,
+    );
+  }
+
   // =========================================================================
   // Feedback
   // =========================================================================

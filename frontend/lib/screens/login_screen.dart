@@ -6,6 +6,7 @@ import '../models/app_role.dart';
 import '../state/app_state.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
+import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -19,9 +20,14 @@ class _LoginScreenState extends State<LoginScreen> {
   final passwordController = TextEditingController();
 
   AppRole selectedRole = AppRole.dealer;
+  bool isEndUserMode = false;
   bool showPassword = false;
   bool loading = false;
   String error = '';
+  String? emailError;
+  String? passwordError;
+
+  static final RegExp _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
   @override
   void initState() {
@@ -29,11 +35,14 @@ class _LoginScreenState extends State<LoginScreen> {
     _applyDemoAccount(AppRole.dealer);
   }
 
-  void _applyDemoAccount(AppRole role) {
+  void _applyDemoAccount(AppRole role, {bool endUser = false}) {
     setState(() {
       selectedRole = role;
+      isEndUserMode = endUser;
       error = '';
-      if (role == AppRole.guest) {
+      emailError = null;
+      passwordError = null;
+      if (endUser || role == AppRole.guest) {
         emailController.clear();
         passwordController.clear();
       } else {
@@ -56,51 +65,90 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleLogin() async {
-    if (emailController.text.trim().isEmpty) {
-      setState(() => error = 'Please enter your email address.');
-      return;
+    final state = context.read<AppState>();
+    final email = emailController.text.trim();
+    final password = passwordController.text;
+
+    String? nextEmailErr;
+    String? nextPassErr;
+    if (email.isEmpty) {
+      nextEmailErr = state.tr('auth_email_required');
+    } else if (!_emailRegex.hasMatch(email)) {
+      nextEmailErr = state.tr('auth_email_invalid');
+    }
+    if (password.trim().isEmpty) {
+      nextPassErr = state.tr('auth_password_required');
     }
 
-    if (passwordController.text.trim().isEmpty) {
-      setState(() => error = 'Please enter your password.');
+    if (nextEmailErr != null || nextPassErr != null) {
+      setState(() {
+        emailError = nextEmailErr;
+        passwordError = nextPassErr;
+        error = '';
+      });
       return;
     }
 
     setState(() {
       loading = true;
       error = '';
+      emailError = null;
+      passwordError = null;
     });
 
     try {
-      final state = context.read<AppState>();
       await state.signIn(
-        email: emailController.text.trim(),
-        password: passwordController.text.trim(),
-        role: selectedRole,
+        email: email,
+        password: password,
+        role: isEndUserMode ? AppRole.guest : selectedRole,
       );
 
       if (!mounted) return;
       setState(() => loading = false);
+
+      final feedback = state.lastBookmarkSyncSuccess == false
+          ? state.tr('bm_sync_failed')
+          : state.lastBookmarkSyncSuccess == true
+              ? state.trFormat(
+                  'bm_sync_success',
+                  {'count': '${state.lastSyncedBookmarkCount}'},
+                )
+              : state.tr('auth_sign_in_success');
+
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(feedback),
+          backgroundColor: state.lastBookmarkSyncSuccess == false
+              ? const Color(0xFFB45309)
+              : AppColors.blue,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
 
       Navigator.pushReplacementNamed(context, '/profile');
     } catch (e) {
       if (!mounted) return;
       setState(() {
         loading = false;
-        error = e is AuthException ? e.message : 'Sign-in failed. Please verify credentials.';
+        error = e is AuthException
+            ? e.message
+            : state.tr('auth_sign_in_failed');
       });
     }
   }
 
   Future<void> _handleQuickDemoLogin(AppRole role) async {
+    final state = context.read<AppState>();
     setState(() {
       loading = true;
       error = '';
+      emailError = null;
+      passwordError = null;
     });
 
     try {
-      final state = context.read<AppState>();
-      if (role == AppRole.guest) {
+      if (role == AppRole.guest && !isEndUserMode) {
         await state.continueAsGuest();
       } else {
         await state.signInAsDemo(role);
@@ -109,18 +157,46 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() => loading = false);
 
+      if (role != AppRole.guest) {
+        final feedback = state.lastBookmarkSyncSuccess == false
+            ? state.tr('bm_sync_failed')
+            : state.lastBookmarkSyncSuccess == true
+                ? state.trFormat(
+                    'bm_sync_success',
+                    {'count': '${state.lastSyncedBookmarkCount}'},
+                  )
+                : state.tr('auth_sign_in_success');
+
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(feedback),
+            backgroundColor: state.lastBookmarkSyncSuccess == false
+                ? const Color(0xFFB45309)
+                : AppColors.blue,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+
       Navigator.pushReplacementNamed(context, '/profile');
     } catch (_) {
       if (!mounted) return;
       setState(() {
         loading = false;
-        error = 'Quick login failed.';
+        error = state.tr('auth_quick_login_failed');
       });
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final showCredentials = isEndUserMode || selectedRole != AppRole.guest;
+    final activeRoleLabel = isEndUserMode
+        ? state.tr('auth_end_user')
+        : selectedRole.label;
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
@@ -165,9 +241,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           color: Colors.white.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: const Text(
-                          'ROLE-BASED AUTH',
-                          style: TextStyle(
+                        child: Text(
+                          state.tr('auth_badge'),
+                          style: const TextStyle(
                             color: Colors.white,
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
@@ -179,7 +255,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'CAMSO',
+                    state.tr('header_camso'),
                     style: AppTypography.heading(28).copyWith(
                       color: Colors.white,
                       letterSpacing: 3.3,
@@ -188,7 +264,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Sign in to access role-specific resources',
+                    state.tr('auth_sign_in_subtitle'),
                     style: AppTypography.body(
                       11,
                       color: Colors.white.withValues(alpha: 0.75),
@@ -205,13 +281,19 @@ class _LoginScreenState extends State<LoginScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                 children: [
                   // Demo Role Quick Switcher Bar
-                  _label('SELECT USER TYPE (DEMO PRESETS)'),
+                  _label(state.tr('auth_select_user_type')),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
                       _roleChip(AppRole.guest, '👤 Guest', Icons.person_outline),
+                      _roleChip(
+                        AppRole.guest,
+                        '🧑 ${state.tr('auth_end_user')}',
+                        Icons.person_add_alt_1_outlined,
+                        endUser: true,
+                      ),
                       _roleChip(AppRole.dealer, '🏪 Dealer', Icons.storefront_outlined),
                       _roleChip(AppRole.distributor, '🏭 Distributor', Icons.factory_outlined),
                       _roleChip(AppRole.employee, '💼 Employee', Icons.badge_outlined),
@@ -238,7 +320,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            _getRoleDescription(selectedRole),
+                            _getRoleDescription(selectedRole, endUser: isEndUserMode),
                             style: AppTypography.body(11,
                                 color: const Color(0xFF333333)),
                           ),
@@ -249,29 +331,42 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   const SizedBox(height: 18),
 
-                  if (selectedRole != AppRole.guest) ...[
-                    _label('EMAIL ADDRESS'),
+                  if (showCredentials) ...[
+                    _label(state.tr('auth_email_label')),
                     _inputField(
                       controller: emailController,
-                      hint: 'user@company.com',
+                      hint: state.tr('auth_email_hint'),
                       icon: Icons.alternate_email,
                       keyboardType: TextInputType.emailAddress,
+                      errorText: emailError,
+                      onChanged: (_) {
+                        if (emailError != null) {
+                          setState(() => emailError = null);
+                        }
+                      },
                     ),
 
                     const SizedBox(height: 14),
 
-                    _label('PASSWORD'),
+                    _label(state.tr('auth_password_label')),
                     Container(
                       decoration: BoxDecoration(
                         color: const Color(0xFFF9FAFB),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: const Color(0xFFE4E7EF),
+                          color: passwordError != null
+                              ? const Color(0xFFEF4444)
+                              : const Color(0xFFE4E7EF),
                         ),
                       ),
                       child: TextField(
                         controller: passwordController,
                         obscureText: !showPassword,
+                        onChanged: (_) {
+                          if (passwordError != null) {
+                            setState(() => passwordError = null);
+                          }
+                        },
                         decoration: InputDecoration(
                           hintText: '••••••••',
                           hintStyle: AppTypography.body(
@@ -307,17 +402,52 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                     ),
+                    if (passwordError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4, left: 4),
+                        child: Text(
+                          passwordError!,
+                          style: AppTypography.body(
+                            11,
+                            color: const Color(0xFFEF4444),
+                          ),
+                        ),
+                      ),
 
                     Padding(
                       padding: const EdgeInsets.only(top: 6, bottom: 2),
                       child: Text(
-                        'Enter password for ${selectedRole.label}. For local testing without backend credentials, use Fast 1-Click Login below.',
+                        state.trFormat('auth_password_helper', {'role': activeRoleLabel}),
                         style: AppTypography.body(11, color: AppColors.muted),
                       ),
                     ),
 
                     const SizedBox(height: 14),
                   ],
+
+                  if (state.bookmarkSyncing)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(
+                        children: [
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.blue,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              state.tr('bm_syncing'),
+                              style: AppTypography.body(11, color: AppColors.blue),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
 
                   if (error.isNotEmpty) ...[
                     Container(
@@ -352,7 +482,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: ElevatedButton(
                       onPressed: loading
                           ? null
-                          : (selectedRole == AppRole.guest
+                          : (!showCredentials
                               ? () => _handleQuickDemoLogin(AppRole.guest)
                               : _handleLogin),
                       style: ElevatedButton.styleFrom(
@@ -374,9 +504,12 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             )
                           : Text(
-                              selectedRole == AppRole.guest
-                                  ? 'CONTINUE AS GUEST'
-                                  : 'SIGN IN AS ${selectedRole.label.toUpperCase()}',
+                              !showCredentials
+                                  ? state.tr('auth_continue_guest')
+                                  : state.trFormat(
+                                      'auth_sign_in_as',
+                                      {'role': activeRoleLabel.toUpperCase()},
+                                    ),
                               style: AppTypography.body(
                                 13,
                                 color: Colors.white,
@@ -388,15 +521,15 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   const SizedBox(height: 16),
 
-                  // Quick Direct Login Shortcut
-                  if (selectedRole != AppRole.guest)
+                  // Quick Direct Login Shortcut (demo roles only)
+                  if (showCredentials && !isEndUserMode)
                     OutlinedButton.icon(
                       onPressed: loading
                           ? null
                           : () => _handleQuickDemoLogin(selectedRole),
                       icon: const Icon(Icons.bolt, size: 16, color: AppColors.orange),
                       label: Text(
-                        'Fast 1-Click Login as ${selectedRole.label}',
+                        state.trFormat('auth_fast_login', {'role': selectedRole.label}),
                         style: const TextStyle(
                           fontSize: 12,
                           color: Color(0xFF333333),
@@ -412,16 +545,48 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
 
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
+
+                  // End-User Sign-Up Entry Point
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        state.tr('auth_no_account'),
+                        style: AppTypography.body(11, color: AppColors.muted),
+                      ),
+                      TextButton(
+                        onPressed: loading
+                            ? null
+                            : () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const RegisterScreen(),
+                                  ),
+                                );
+                              },
+                        child: Text(
+                          state.tr('auth_create_account'),
+                          style: AppTypography.body(
+                            11,
+                            color: AppColors.orange,
+                            weight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
 
                   // Continue Without Sign-in
-                  if (selectedRole != AppRole.guest)
+                  if (showCredentials)
                     Center(
                       child: TextButton(
-                        onPressed: () =>
-                            _handleQuickDemoLogin(AppRole.guest),
+                        onPressed: loading
+                            ? null
+                            : () => _handleQuickDemoLogin(AppRole.guest),
                         child: Text(
-                          'Continue as Guest without signing in',
+                          state.tr('auth_continue_guest_link'),
                           style: AppTypography.body(
                             11,
                             color: AppColors.muted,
@@ -439,10 +604,17 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _roleChip(AppRole role, String label, IconData icon) {
-    final isSelected = selectedRole == role;
+  Widget _roleChip(
+    AppRole role,
+    String label,
+    IconData icon, {
+    bool endUser = false,
+  }) {
+    final isSelected = endUser
+        ? isEndUserMode
+        : (!isEndUserMode && selectedRole == role);
     return GestureDetector(
-      onTap: () => _applyDemoAccount(role),
+      onTap: () => _applyDemoAccount(role, endUser: endUser),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
@@ -483,35 +655,56 @@ class _LoginScreenState extends State<LoginScreen> {
     required String hint,
     required IconData icon,
     TextInputType? keyboardType,
+    String? errorText,
+    ValueChanged<String>? onChanged,
   }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFF9FAFB),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: const Color(0xFFE4E7EF),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFFF9FAFB),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: errorText != null
+                  ? const Color(0xFFEF4444)
+                  : const Color(0xFFE4E7EF),
+            ),
+          ),
+          child: TextField(
+            controller: controller,
+            keyboardType: keyboardType,
+            onChanged: onChanged,
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: AppTypography.body(13, color: AppColors.muted),
+              prefixIcon: Icon(icon, size: 18, color: AppColors.muted),
+              border: InputBorder.none,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            ),
+            style: AppTypography.body(13, color: const Color(0xFF333333)),
+          ),
         ),
-      ),
-      child: TextField(
-        controller: controller,
-        keyboardType: keyboardType,
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: AppTypography.body(13, color: AppColors.muted),
-          prefixIcon: Icon(icon, size: 18, color: AppColors.muted),
-          border: InputBorder.none,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        ),
-        style: AppTypography.body(13, color: const Color(0xFF333333)),
-      ),
+        if (errorText != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 4),
+            child: Text(
+              errorText,
+              style: AppTypography.body(11, color: const Color(0xFFEF4444)),
+            ),
+          ),
+      ],
     );
   }
 
-  String _getRoleDescription(AppRole role) {
+  String _getRoleDescription(AppRole role, {bool endUser = false}) {
+    if (endUser) {
+      return 'End User: Sign in with your registered email and password to sync bookmarks and submit product feedback.';
+    }
     switch (role) {
       case AppRole.guest:
-        return 'Guest: Browse public catalogue and use pressure & TKPH calculators. Saving results and restricted documents require signing in.';
+        return 'Guest: Browse public catalogue, save local bookmarks, and use pressure & TKPH calculators. Restricted documents require signing in.';
       case AppRole.dealer:
         return 'Dealer (Alpine Equipment GmbH): Access dealer pricing schedules, commercial margins, warranty claim manuals, and save calculator outputs.';
       case AppRole.distributor:

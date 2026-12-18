@@ -1,8 +1,15 @@
+import 'product_availability.dart';
+
 class Product {
   final String id, name, pid, category, categoryName, size, description, image;
   final String plyRating, treadDepth, loadIndex, maxLoad, maxSpeed;
   final List<String> features, applications, compatibleEquipment;
   final Map<String, String> specifications;
+  final Map<String, String> specTypes;
+  final List<String> images;
+  final ProductAvailability? availability;
+  final String? pidDocumentId;
+  final String? pidDocumentUrl;
   final bool isNew, isFeatured, isDiscontinued;
   final double rating;
   final int reviewCount;
@@ -24,6 +31,11 @@ class Product {
     required this.applications,
     required this.compatibleEquipment,
     required this.specifications,
+    this.specTypes = const {},
+    this.images = const [],
+    this.availability,
+    this.pidDocumentId,
+    this.pidDocumentUrl,
     required this.image,
     required this.isNew,
     required this.isFeatured,
@@ -31,6 +43,107 @@ class Product {
     required this.rating,
     required this.reviewCount,
   });
+
+  List<String> get galleryImages {
+    if (images.isNotEmpty) return images;
+    if (image.trim().isNotEmpty) return [image];
+    return const [];
+  }
+
+  bool get isTrackProduct {
+    final hay = '${category.toLowerCase()} ${categoryName.toLowerCase()} ${name.toLowerCase()}';
+    return hay.contains('track') || hay.contains('excavator');
+  }
+
+  bool get isTireProduct => !isTrackProduct;
+
+  static const Set<String> _dimensionSpecKeys = {
+    'size',
+    'overall diameter',
+    'section width',
+    'rim diameter',
+    'tread depth',
+    'tread width',
+    'static radius',
+    'weight',
+    'rim flange',
+    'width',
+    'pitch',
+    'links',
+    'track length',
+    'lugs per track',
+    'sag',
+    'pad width',
+  };
+
+  static const Set<String> _performanceSpecKeys = {
+    'load index',
+    'max load',
+    'max speed',
+  };
+
+  Map<String, String> get dimensionSpecs {
+    final result = <String, String>{};
+    specifications.forEach((key, value) {
+      final type = specTypes[key]?.toUpperCase();
+      if (type == 'DIMENSION' ||
+          (type == null && _dimensionSpecKeys.contains(key.toLowerCase().trim()))) {
+        result[key] = value;
+      }
+    });
+    if (result.isEmpty) {
+      if (_hasMeaningfulValue(size) && size != 'Standard') {
+        result['Size'] = size;
+      }
+      if (_hasMeaningfulValue(treadDepth)) {
+        result['Tread Depth'] = treadDepth;
+      }
+    }
+    return result;
+  }
+
+  Map<String, String> get performanceSpecs {
+    final result = <String, String>{};
+    specifications.forEach((key, value) {
+      final type = specTypes[key]?.toUpperCase();
+      if (type == 'PERFORMANCE' ||
+          (type == null && _performanceSpecKeys.contains(key.toLowerCase().trim()))) {
+        result[key] = value;
+      }
+    });
+    if (!result.containsKey('Load Index') && _hasMeaningfulValue(loadIndex)) {
+      result['Load Index'] = loadIndex;
+    }
+    if (!result.containsKey('Max Load') && _hasMeaningfulValue(maxLoad)) {
+      result['Max Load'] = maxLoad;
+    }
+    if (!result.containsKey('Max Speed') && _hasMeaningfulValue(maxSpeed)) {
+      result['Max Speed'] = maxSpeed;
+    }
+    return result;
+  }
+
+  Map<String, String> get technicalSpecs {
+    final result = <String, String>{};
+    specifications.forEach((key, value) {
+      final type = specTypes[key]?.toUpperCase();
+      if (type == 'SPECIFICATION' ||
+          (type == null &&
+              !_dimensionSpecKeys.contains(key.toLowerCase().trim()) &&
+              !_performanceSpecKeys.contains(key.toLowerCase().trim()))) {
+        result[key] = value;
+      }
+    });
+    if (result.isEmpty && _hasMeaningfulValue(plyRating)) {
+      result['Ply Rating'] = plyRating;
+    }
+    return result;
+  }
+
+  static bool _hasMeaningfulValue(String value) {
+    final trimmed = value.trim();
+    return trimmed.isNotEmpty && trimmed.toUpperCase() != 'N/A';
+  }
 
   Product copyWith({
     String? id,
@@ -49,6 +162,11 @@ class Product {
     List<String>? applications,
     List<String>? compatibleEquipment,
     Map<String, String>? specifications,
+    Map<String, String>? specTypes,
+    List<String>? images,
+    ProductAvailability? availability,
+    String? pidDocumentId,
+    String? pidDocumentUrl,
     String? image,
     bool? isNew,
     bool? isFeatured,
@@ -73,6 +191,11 @@ class Product {
       applications: applications ?? this.applications,
       compatibleEquipment: compatibleEquipment ?? this.compatibleEquipment,
       specifications: specifications ?? this.specifications,
+      specTypes: specTypes ?? this.specTypes,
+      images: images ?? this.images,
+      availability: availability ?? this.availability,
+      pidDocumentId: pidDocumentId ?? this.pidDocumentId,
+      pidDocumentUrl: pidDocumentUrl ?? this.pidDocumentUrl,
       image: image ?? this.image,
       isNew: isNew ?? this.isNew,
       isFeatured: isFeatured ?? this.isFeatured,
@@ -84,17 +207,24 @@ class Product {
 
   factory Product.fromJson(Map<String, dynamic> json) {
     final specs = <String, String>{};
+    final specTypeMap = <String, String>{};
     if (json['specifications'] is List) {
       for (final s in (json['specifications'] as List)) {
         if (s is Map) {
           final k = s['spec_key'] ?? s['key'] ?? s['specKey'] ?? s['name'];
           final v = s['spec_value'] ?? s['value'] ?? s['specValue'];
           if (k != null && v != null) {
-            final unit = s['unit'];
-            final valStr = (unit != null && unit.toString().trim().isNotEmpty)
-                ? '${v.toString().trim()} ${unit.toString().trim()}'.trim()
-                : v.toString().trim();
-            specs[k.toString().trim()] = valStr;
+            final keyStr = k.toString().trim();
+            final vStr = v.toString().trim();
+            final unit = s['unit']?.toString().trim() ?? '';
+            final valStr = (unit.isNotEmpty && !vStr.toLowerCase().endsWith(unit.toLowerCase()))
+                ? '$vStr $unit'.trim()
+                : vStr;
+            specs[keyStr] = valStr;
+            final rawType = s['spec_type'] ?? s['specType'];
+            if (rawType != null && rawType.toString().trim().isNotEmpty) {
+              specTypeMap[keyStr] = rawType.toString().trim().toUpperCase();
+            }
           }
         }
       }
@@ -106,17 +236,34 @@ class Product {
       });
     }
 
-    String img = '';
+    final imageUrls = <String>[];
     if (json['images'] is List && (json['images'] as List).isNotEmpty) {
-      final first = (json['images'] as List).first;
-      if (first is Map && first['url'] != null) {
-        img = first['url'].toString();
+      final rawImages = List<dynamic>.from(json['images'] as List);
+      rawImages.sort((a, b) {
+        final aPrimary = a is Map && a['is_primary'] == true ? 0 : 1;
+        final bPrimary = b is Map && b['is_primary'] == true ? 0 : 1;
+        if (aPrimary != bPrimary) return aPrimary.compareTo(bPrimary);
+        final aOrder = a is Map && a['sort_order'] is num ? (a['sort_order'] as num).toInt() : 0;
+        final bOrder = b is Map && b['sort_order'] is num ? (b['sort_order'] as num).toInt() : 0;
+        return aOrder.compareTo(bOrder);
+      });
+      for (final item in rawImages) {
+        if (item is Map && item['url'] != null && item['url'].toString().trim().isNotEmpty) {
+          imageUrls.add(item['url'].toString().trim());
+        } else if (item is String && item.trim().isNotEmpty) {
+          imageUrls.add(item.trim());
+        }
       }
-    } else if (json['image'] is Map && json['image']['url'] != null) {
-      img = json['image']['url'].toString();
-    } else if (json['image'] != null) {
-      img = json['image'].toString();
     }
+    if (imageUrls.isEmpty) {
+      if (json['image'] is Map && json['image']['url'] != null) {
+        final u = json['image']['url'].toString().trim();
+        if (u.isNotEmpty) imageUrls.add(u);
+      } else if (json['image'] != null && json['image'].toString().trim().isNotEmpty) {
+        imageUrls.add(json['image'].toString().trim());
+      }
+    }
+    final img = imageUrls.isNotEmpty ? imageUrls.first : '';
 
     String? getSpec(List<String> candidateKeys) {
       for (final ck in candidateKeys) {
@@ -129,6 +276,15 @@ class Product {
         }
       }
       return null;
+    }
+
+    ProductAvailability? parsedAvailability;
+    if (json['availability'] is Map) {
+      parsedAvailability = ProductAvailability.tryFromJson(
+        Map<String, dynamic>.from(json['availability'] as Map),
+      );
+    } else {
+      parsedAvailability = ProductAvailability.tryFromJson(json);
     }
 
     return Product(
@@ -155,6 +311,11 @@ class Product {
           ? List<String>.from(json['compatibleEquipment'])
           : const [],
       specifications: specs,
+      specTypes: specTypeMap,
+      images: imageUrls,
+      availability: parsedAvailability,
+      pidDocumentId: json['pid_document_id']?.toString() ?? json['pidDocumentId']?.toString(),
+      pidDocumentUrl: json['pid_document_url']?.toString() ?? json['pidDocumentUrl']?.toString(),
       image: img.isNotEmpty ? img : 'assets/images/camso_default.png',
       isNew: json['isNew'] == true || json['is_new'] == true,
       isFeatured: json['isFeatured'] == true || json['is_featured'] == true,

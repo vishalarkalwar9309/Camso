@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../app.dart';
+import '../core/localization/app_strings.dart';
+import '../state/app_state.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
-import '../app.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -40,9 +43,22 @@ class _OnboardingScreenState
     );
   }
 
+  String _tr(BuildContext context, String key) {
+    try {
+      return Provider.of<AppState>(context).tr(key);
+    } catch (_) {
+      return AppStrings.tr(key, 'en');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final current = data[page];
+    final localizedSlides = [
+      (_tr(context, 'onb_title_1'), _tr(context, 'onb_desc_1')),
+      (_tr(context, 'onb_title_2'), _tr(context, 'onb_desc_2')),
+      (_tr(context, 'onb_title_3'), _tr(context, 'onb_desc_3')),
+    ];
+    final current = localizedSlides[page];
 
     return Scaffold(
       backgroundColor: AppColors.blue,
@@ -183,8 +199,8 @@ class _OnboardingScreenState
                             ),
                             child: Text(
                               page == data.length - 1
-                                  ? 'GET STARTED'
-                                  : 'NEXT',
+                                  ? _tr(context, 'onb_get_started')
+                                  : _tr(context, 'onb_next'),
                               style: AppTypography.body(
                                 13,
                                 color: Colors.white,
@@ -206,7 +222,7 @@ class _OnboardingScreenState
                             child: TextButton(
                               onPressed: _openApp,
                               child: Text(
-                                'Skip',
+                                _tr(context, 'onb_skip'),
                                 style: AppTypography.body(
                                   12,
                                   color: Colors.white70,

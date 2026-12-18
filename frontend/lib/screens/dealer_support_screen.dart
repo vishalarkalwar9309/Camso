@@ -4,6 +4,9 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../components/regional_csr_card.dart';
+import '../repositories/content_repository.dart';
+import '../services/contact_launcher_service.dart';
 import '../state/app_state.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
@@ -24,7 +27,16 @@ typedef DealerRecord = ({
 });
 
 class DealerSupportScreen extends StatefulWidget {
-  const DealerSupportScreen({super.key});
+  final ContentRepository? contentRepository;
+  final ContactLauncherService? launcherService;
+  final String? initialCountry;
+
+  const DealerSupportScreen({
+    super.key,
+    this.contentRepository,
+    this.launcherService,
+    this.initialCountry,
+  });
 
   /// Builds a universal Google Maps directions URI for the specified dealer.
   /// Uses verified coordinates if available, otherwise falls back to validated address.
@@ -201,10 +213,25 @@ class _DealerSupportScreenState extends State<DealerSupportScreen> {
   String? _selectedDealerId;
 
   List<DealerRecord> _backendDealers = [];
+  CsrContactInfo? _regionalCsr;
+  String? _csrCountryCode;
+  bool _csrLoading = false;
+  late final ContactLauncherService _launcher =
+      widget.launcherService ?? ContactLauncherService();
+
+  ContentRepository? _tryResolveRepo() {
+    if (widget.contentRepository != null) return widget.contentRepository;
+    try {
+      return Provider.of<AppState>(context, listen: false).contentRepository;
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<void> _fetchBackendDealers([double? lat, double? lng, String? query]) async {
     try {
-      final repo = context.read<AppState>().contentRepository;
+      final repo = _tryResolveRepo();
+      if (repo == null) return;
       final results = await repo.getDealersLocator(
         lat: lat ?? _userPosition?.latitude,
         lng: lng ?? _userPosition?.longitude,
@@ -245,12 +272,60 @@ class _DealerSupportScreenState extends State<DealerSupportScreen> {
   @override
   void initState() {
     super.initState();
-    // Fetch initial dealer locator results from backend immediately without requiring GPS
+    // Fetch initial dealer locator results and regional CSR without requiring GPS
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _fetchBackendDealers();
+      _fetchRegionalCsr();
     });
     // Silently check if permission was already granted previously
     _checkInitialLocationStatus();
+  }
+
+  Future<void> _fetchRegionalCsr() async {
+    final repo = _tryResolveRepo();
+    if (repo == null) return;
+
+    String? country = widget.initialCountry?.trim();
+    if (country == null || country.isEmpty) {
+      try {
+        final appState = Provider.of<AppState>(context, listen: false);
+        if (appState.loggedIn) {
+          final org = await repo.getBusinessOrganization();
+          final orgCountry = org['country']?.toString().trim();
+          if (orgCountry != null && orgCountry.isNotEmpty) {
+            country = orgCountry;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (country == null || country.isEmpty) {
+      final localeCountry =
+          WidgetsBinding.instance.platformDispatcher.locale.countryCode?.trim();
+      if (localeCountry != null && localeCountry.isNotEmpty) {
+        country = localeCountry;
+      }
+    }
+
+    if (country == null || country.isEmpty || !mounted) return;
+    setState(() {
+      _csrCountryCode = country!.toUpperCase();
+      _csrLoading = true;
+    });
+
+    try {
+      final raw = await repo.getCsrContact(country: country);
+      if (!mounted) return;
+      setState(() {
+        _regionalCsr = raw != null ? CsrContactInfo.fromJson(raw) : null;
+        _csrLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _csrLoading = false;
+      });
+    }
   }
 
   @override
@@ -578,63 +653,33 @@ class _DealerSupportScreenState extends State<DealerSupportScreen> {
   }
 
   Future<void> _callDealer(String phone) async {
-    final cleanPhone = phone.replaceAll(RegExp(r'[^\d+]'), '');
-    final uri = Uri(scheme: 'tel', path: cleanPhone);
-    try {
-      final launched = await launchUrl(uri);
-      if (!launched && mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text('Could not place call to $phone'),
-            showCloseIcon: true,
-            closeIconColor: Colors.white,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text('Failed to dial $phone: $e'),
-            showCloseIcon: true,
-            closeIconColor: Colors.white,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
+    final outcome = await _launcher.launchPhone(phone);
+    if (!outcome.success && mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(outcome.message),
+          showCloseIcon: true,
+          closeIconColor: Colors.white,
+          duration: const Duration(seconds: 3),
+        ),
+      );
     }
   }
 
   Future<void> _emailDealer(String email) async {
-    final uri = Uri(
-      scheme: 'mailto',
-      path: email,
-      queryParameters: {'subject': 'CAMSO Dealer Inquiry'},
+    final outcome = await _launcher.launchEmail(
+      email,
+      subject: 'CAMSO Dealer Inquiry',
     );
-    try {
-      final launched = await launchUrl(uri);
-      if (!launched && mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text('Could not open email app for $email'),
-            showCloseIcon: true,
-            closeIconColor: Colors.white,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text('Failed to launch email: $e'),
-            showCloseIcon: true,
-            closeIconColor: Colors.white,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
+    if (!outcome.success && mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(outcome.message),
+          showCloseIcon: true,
+          closeIconColor: Colors.white,
+          duration: const Duration(seconds: 3),
+        ),
+      );
     }
   }
 
@@ -1138,7 +1183,7 @@ class _DealerSupportScreenState extends State<DealerSupportScreen> {
           ),
 
           // ======================================================
-          // DEALER LIST OR EMPTY STATE
+          // DEALER LIST OR EMPTY STATE (WITH REGIONAL CSR WHEN AVAILABLE)
           // ======================================================
           Expanded(
             child: dealers.isEmpty
@@ -1146,9 +1191,34 @@ class _DealerSupportScreenState extends State<DealerSupportScreen> {
                 : ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                    itemCount: dealers.length,
+                    itemCount: dealers.length +
+                        ((_regionalCsr != null || _csrLoading) ? 1 : 0),
                     itemBuilder: (context, index) {
-                      final dealer = dealers[index];
+                      final hasCsrSlot = _regionalCsr != null || _csrLoading;
+                      if (hasCsrSlot && index == 0) {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: RegionalCsrCard(
+                            csr: _regionalCsr,
+                            countryCode: _csrCountryCode,
+                            isLoading: _csrLoading,
+                            onCall: _regionalCsr?.hasPhone == true
+                                ? () => _callDealer(_regionalCsr!.phone!)
+                                : null,
+                            onEmail: _regionalCsr?.hasEmail == true
+                                ? () => _emailDealer(_regionalCsr!.email!)
+                                : null,
+                          ),
+                        );
+                      }
+                      final dealerIndex = hasCsrSlot ? index - 1 : index;
+                      final dealer = dealers[dealerIndex];
+                      // Avoid duplicating the CSR record in the dealer list
+                      if (_regionalCsr != null &&
+                          _regionalCsr!.id.isNotEmpty &&
+                          dealer.id == _regionalCsr!.id) {
+                        return const SizedBox.shrink();
+                      }
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: _dealerCard(dealer: dealer),

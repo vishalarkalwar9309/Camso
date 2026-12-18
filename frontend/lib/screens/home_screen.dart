@@ -280,7 +280,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                           .start,
                                   children: [
                                     Text(
-                                      'CAMSO',
+                                      state.tr('header_camso'),
                                       style:
                                           AppTypography
                                               .heading(
@@ -298,7 +298,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ),
 
                                     Text(
-                                      'Your construction tire & track companion',
+                                      state.tr('home_tagline'),
                                       style:
                                           AppTypography
                                               .body(
@@ -437,7 +437,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
 
                                   Text(
-                                    'Search products, PID or size',
+                                    state.tr('home_search_hint'),
                                     style:
                                         AppTypography
                                             .body(
@@ -743,8 +743,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
                           _sectionHeader(
                             title:
-                                'PRODUCT CATEGORIES',
-                            action: 'See all',
+                                state.tr('home_product_categories'),
+                            action: state.tr('home_see_all'),
                             onAction: () {
                               state.setTab(1);
                             },
@@ -774,7 +774,7 @@ Padding(
                 child: TextButton.icon(
                   onPressed: _loadCatalogue,
                   icon: const Icon(Icons.refresh, size: 16),
-                  label: const Text('Failed to load categories. Tap to retry.'),
+                  label: Text(state.tr('home_cat_load_error')),
                 ),
               ),
             )
@@ -875,13 +875,13 @@ Padding(
 
                           _sectionHeader(
                             title:
-                                'FEATURED PRODUCTS',
+                                state.tr('sec_featured_products'),
                             action: '', // REMOVED
                             onAction: null,
                           ),
 
                           SizedBox(
-                            height: 200,
+                            height: 234,
                             child: _catalogueLoading
                                 ? const Center(
                                     child: SizedBox(
@@ -899,7 +899,7 @@ Padding(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Text(
-                                              'Unable to load featured products',
+                                              state.tr('home_feat_load_error'),
                                               style: AppTypography.body(13,
                                                   color: const Color(0xFF6B7280)),
                                             ),
@@ -908,7 +908,7 @@ Padding(
                                               onPressed: _loadCatalogue,
                                               icon: const Icon(Icons.refresh,
                                                   size: 16),
-                                              label: const Text('Retry'),
+                                              label: Text(state.tr('home_retry')),
                                             ),
                                           ],
                                         ),
@@ -916,7 +916,7 @@ Padding(
                                     : featured.isEmpty
                                         ? Center(
                                             child: Text(
-                                              'No featured products currently available.',
+                                              state.tr('home_no_featured'),
                                               style: AppTypography.body(13,
                                                   color: const Color(0xFF9CA3AF)),
                                             ),

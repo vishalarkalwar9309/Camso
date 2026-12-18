@@ -18,7 +18,7 @@ class NotificationsScreen extends StatelessWidget {
         backgroundColor: AppColors.blue,
         foregroundColor: Colors.white,
         title: Text(
-          'NOTIFICATIONS',
+          state.tr('header_notifications'),
           style: AppTypography.heading(
             24,
             color: Colors.white,
@@ -28,7 +28,7 @@ class NotificationsScreen extends StatelessWidget {
           TextButton(
             onPressed: state.markAllRead,
             child: Text(
-              'Mark all read',
+              state.tr('notif_mark_all_read'),
               style: AppTypography.body(
                 11,
                 color: Colors.white,
@@ -44,7 +44,7 @@ class NotificationsScreen extends StatelessWidget {
           padding: const EdgeInsets.all(20),
           children: [
             Text(
-              '${state.unreadCount} unread',
+              state.trFormat('prof_unread_count', {'count': '${state.unreadCount}'}),
               style: AppTypography.body(
                 11,
                 color: AppColors.body,
@@ -65,7 +65,7 @@ class NotificationsScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'No notifications yet',
+                        state.tr('notif_empty'),
                         style: AppTypography.body(14,
                             color: AppColors.textSubtle),
                       ),
@@ -157,6 +157,7 @@ class NotificationsScreen extends StatelessWidget {
                             Text(
                               _formatDate(
                                 notification.date,
+                                state,
                               ),
                               style: AppTypography.body(
                                 9,
@@ -249,7 +250,7 @@ class NotificationsScreen extends StatelessWidget {
   // DATE FORMAT
   // ============================================================
 
-  String _formatDate(String date) {
+  String _formatDate(String date, AppState state) {
     try {
       final parsedDate = DateTime.parse(date);
 
@@ -279,18 +280,9 @@ class NotificationsScreen extends StatelessWidget {
         return 'Yesterday · ${_formatTime(parsedDate)}';
       }
 
-      return '${parsedDate.day.toString().padLeft(2, '0')}/'
-          '${parsedDate.month.toString().padLeft(2, '0')}/'
-          '${parsedDate.year} · '
-          '${_formatTime(parsedDate)}';
+      return '${state.formatDate(parsedDate)} · ${_formatTime(parsedDate)}';
     } catch (_) {
-      // Preserve the original behaviour if the stored
-      // notification date isn't a valid ISO date.
-      if (date.length >= 10) {
-        return date.substring(0, 10);
-      }
-
-      return date;
+      return state.formatDateString(date);
     }
   }
 

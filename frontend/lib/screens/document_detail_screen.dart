@@ -1,24 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../core/auth/bookmark_guard.dart';
 import '../data/mock_data.dart';
 import '../models/document.dart';
 import '../models/product.dart';
+import '../services/document_download_service.dart';
 import '../state/app_state.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
 import 'product_detail_screen.dart';
+import 'video_player_screen.dart';
 
 class DocumentDetailScreen extends StatefulWidget {
   final String? documentId;
   final String title;
+  final Document? document;
+  final DocumentDownloadService? downloadService;
+  final VideoSessionFactory? videoSessionFactory;
 
   const DocumentDetailScreen({
     super.key,
     this.documentId,
     this.title = 'CAMSO Product Catalog 2024–25',
+    this.document,
+    this.downloadService,
+    this.videoSessionFactory,
   });
 
   @override
@@ -26,19 +33,31 @@ class DocumentDetailScreen extends StatefulWidget {
 }
 
 class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
-  bool downloaded = false;
-  bool downloading = false;
+  bool _sharing = false;
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    final doc = _findDocument(state);
+    final service = widget.downloadService ?? state.documentDownloadService;
+    final doc = _findDocument(state, service);
     final isAuthorized = doc == null || state.permissions.canViewDocument(doc);
-    final relatedProduct = _findRelatedProduct(doc?.productId);
+    final canDownload =
+        doc != null && state.permissions.canDownloadDocument(doc);
+    final relatedProduct = _findRelatedProduct(state, doc?.productId);
 
     final isBookmarked = doc != null && state.isBookmarked(doc.id);
     final category = doc?.category ?? 'brochures';
-    final color = _categoryColor(category);
+    final color = _categoryColor(doc?.isVideo == true ? 'videos' : category);
+
+    final docId = doc?.id ?? widget.documentId ?? '';
+    final progressState = service.progressStateFor(docId);
+    final downloading = progressState.state == DownloadTaskState.downloading;
+    final downloaded = docId.isNotEmpty && service.isDownloaded(docId);
+    final isOpening = docId.isNotEmpty && service.isOpening(docId);
+    final missingLocal = docId.isNotEmpty && service.isMissingOnDisk(docId);
+    final failed =
+        progressState.state == DownloadTaskState.failed && !downloaded;
+    final isVideo = doc?.isVideo == true;
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -46,14 +65,23 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         backgroundColor: AppColors.blue,
         foregroundColor: Colors.white,
         title: Text(
-          'DOCUMENT',
+          isVideo ? 'VIDEO RESOURCE' : 'DOCUMENT',
           style: AppTypography.heading(22, color: Colors.white),
         ),
         actions: [
           if (doc != null)
             IconButton(
+              tooltip: 'Share',
+              onPressed: _sharing
+                  ? null
+                  : () => _handleShare(doc, service, isAuthorized),
+              icon: const Icon(Icons.share_outlined, color: Colors.white),
+            ),
+          if (doc != null)
+            IconButton(
               tooltip: 'Bookmark',
-              onPressed: () => BookmarkGuard.toggle(context, doc.id, itemName: 'document'),
+              onPressed: () =>
+                  BookmarkGuard.toggle(context, doc.id, itemName: 'document'),
               icon: Icon(
                 isBookmarked ? Icons.bookmark : Icons.bookmark_border,
                 color: Colors.white,
@@ -93,17 +121,52 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                               borderRadius: BorderRadius.circular(16),
                             ),
                             alignment: Alignment.center,
-                            child: Text(
-                              doc?.format ?? 'PDF',
-                              style: TextStyle(
-                                color: color,
-                                fontSize: 19,
-                                fontWeight: FontWeight.w700,
-                                fontFamily: 'Barlow Condensed',
-                              ),
-                            ),
+                            child: isVideo
+                                ? Icon(
+                                    Icons.play_arrow_rounded,
+                                    color: color,
+                                    size: 32,
+                                  )
+                                : Text(
+                                    doc?.format ?? 'PDF',
+                                    style: TextStyle(
+                                      color: color,
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.w700,
+                                      fontFamily: 'Barlow Condensed',
+                                    ),
+                                  ),
                           ),
                           const Spacer(),
+                          if (downloaded)
+                            Container(
+                              margin: const EdgeInsets.only(right: 6),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.offline_pin,
+                                    color: Colors.white,
+                                    size: 14,
+                                  ),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Offline Saved',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           if (doc != null && !doc.isPublic)
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -148,7 +211,8 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                         children: [
                           _headerChip(doc?.type ?? 'Technical Resource'),
                           _headerChip('v${doc?.version ?? '1.0'}'),
-                          _headerChip('${doc?.pages ?? 12} pages'),
+                          if (!isVideo)
+                            _headerChip('${doc?.pages ?? 12} pages'),
                         ],
                       ),
                     ],
@@ -166,8 +230,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                         const SizedBox(height: 16),
                       ],
                       Text(
-                        doc?.description ??
-                            'This document provides product and technical information for CAMSO construction tires and tracks.',
+                        doc?.description.isNotEmpty == true
+                            ? doc!.description
+                            : 'This resource provides technical and product guidance for CAMSO construction tires and tracks.',
                         style: AppTypography.body(12,
                             color: const Color(0xFF555555)),
                       ),
@@ -186,34 +251,94 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                           _metaBox('LANGUAGES', doc?.language ?? 'EN / FR / DE'),
                         ],
                       ),
+
+                      // Download Progress / Offline Status / Error States
+                      if (downloading) ...[
+                        const SizedBox(height: 14),
+                        _buildDownloadingBanner(progressState),
+                      ] else if (downloaded) ...[
+                        const SizedBox(height: 14),
+                        _buildOfflineAvailableBanner(
+                          service.getDownloadedEntry(docId),
+                        ),
+                      ] else if (missingLocal) ...[
+                        const SizedBox(height: 14),
+                        _buildStatusAlertBanner(
+                          icon: Icons.warning_amber_rounded,
+                          bgColor: const Color(0xFFFFFBEB),
+                          borderColor: const Color(0xFFFCD34D),
+                          iconColor: const Color(0xFFD97706),
+                          textColor: const Color(0xFF92400E),
+                          message:
+                              'Saved local file is missing or corrupted on this device. Connect to the internet to download it again.',
+                        ),
+                      ] else if (failed &&
+                          progressState.errorMessage != null) ...[
+                        const SizedBox(height: 14),
+                        _buildStatusAlertBanner(
+                          icon: Icons.error_outline,
+                          bgColor: const Color(0xFFFEF2F2),
+                          borderColor: const Color(0xFFFCA5A5),
+                          iconColor: const Color(0xFFDC2626),
+                          textColor: const Color(0xFF991B1B),
+                          message: progressState.errorMessage!,
+                        ),
+                      ],
+
                       const SizedBox(height: 16),
+
+                      // Primary CTA
                       SizedBox(
                         width: double.infinity,
                         height: 48,
                         child: ElevatedButton(
-                          onPressed: !isAuthorized
-                              ? () => _promptUnauthorized(context, doc)
-                              : (downloading || downloaded || doc == null ? null : () => _handleDownload(doc)),
+                          onPressed: doc == null
+                              ? null
+                              : (!isAuthorized
+                                  ? () => _promptUnauthorized(context, doc)
+                                  : _primaryAction(
+                                      doc: doc,
+                                      service: service,
+                                      downloading: downloading,
+                                      downloaded: downloaded,
+                                      isOpening: isOpening,
+                                      canDownload: canDownload,
+                                    )),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: !isAuthorized
                                 ? const Color(0xFF9CA3AF)
-                                : (downloaded
-                                    ? AppColors.lightBlue
-                                    : AppColors.blue),
-                            foregroundColor: downloaded
-                                ? AppColors.blue
-                                : Colors.white,
-                            disabledBackgroundColor: downloaded
-                                ? AppColors.lightBlue
                                 : AppColors.blue,
+                            foregroundColor: Colors.white,
+                            disabledBackgroundColor: AppColors.lightBlue,
+                            disabledForegroundColor: AppColors.blue,
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          child: _downloadButtonContent(isAuthorized),
+                          child: _primaryButtonContent(
+                            isAuthorized: isAuthorized,
+                            downloading: downloading,
+                            downloaded: downloaded,
+                            isOpening: isOpening,
+                            isVideo: isVideo,
+                            progressState: progressState,
+                          ),
                         ),
                       ),
+
+                      // Secondary Actions Row (Open Online / Share / Remove Offline Copy)
+                      if (doc != null && isAuthorized) ...[
+                        const SizedBox(height: 10),
+                        _buildSecondaryActionsRow(
+                          doc: doc,
+                          service: service,
+                          downloading: downloading,
+                          downloaded: downloaded,
+                          isOpening: isOpening,
+                          canDownload: canDownload,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -272,6 +397,242 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     );
   }
 
+  VoidCallback? _primaryAction({
+    required Document doc,
+    required DocumentDownloadService service,
+    required bool downloading,
+    required bool downloaded,
+    required bool isOpening,
+    required bool canDownload,
+  }) {
+    if (downloading || isOpening) return null;
+
+    if (doc.isVideo) {
+      return () => _handlePlayVideo(doc, service, isAuthorized: true);
+    }
+    if (downloaded) {
+      return () => _handleOpenDocument(doc, service, isAuthorized: true);
+    }
+    return () => _handleDownload(doc, service, canDownload: canDownload);
+  }
+
+  Widget _buildSecondaryActionsRow({
+    required Document doc,
+    required DocumentDownloadService service,
+    required bool downloading,
+    required bool downloaded,
+    required bool isOpening,
+    required bool canDownload,
+  }) {
+    final List<Widget> buttons = [];
+
+    if (doc.isVideo) {
+      if (!downloaded) {
+        buttons.add(
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: downloading || !canDownload
+                  ? null
+                  : () => _handleDownload(doc, service, canDownload: canDownload),
+              icon: const Icon(Icons.download_outlined, size: 16),
+              label: const Text('Save Offline', style: TextStyle(fontSize: 12)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.blue,
+                side: const BorderSide(color: AppColors.border),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ),
+        );
+      } else {
+        buttons.add(
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => _handleRemoveOffline(doc, service),
+              icon: const Icon(Icons.delete_outline, size: 16),
+              label:
+                  const Text('Remove Offline', style: TextStyle(fontSize: 12)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFDC2626),
+                side: const BorderSide(color: AppColors.border),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+    } else if (!downloaded) {
+      buttons.add(
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: isOpening
+                ? null
+                : () => _handleOpenDocument(doc, service, isAuthorized: true),
+            icon: const Icon(Icons.open_in_new, size: 16),
+            label: const Text('Open Online', style: TextStyle(fontSize: 12)),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.blue,
+              side: const BorderSide(color: AppColors.border),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+        ),
+      );
+    } else {
+      buttons.add(
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () => _handleRemoveOffline(doc, service),
+            icon: const Icon(Icons.delete_outline, size: 16),
+            label: const Text('Remove Offline', style: TextStyle(fontSize: 12)),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFFDC2626),
+              side: const BorderSide(color: AppColors.border),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    buttons.add(const SizedBox(width: 10));
+    buttons.add(
+      Expanded(
+        child: OutlinedButton.icon(
+          onPressed:
+              _sharing ? null : () => _handleShare(doc, service, true),
+          icon: const Icon(Icons.share_outlined, size: 16),
+          label: const Text('Share', style: TextStyle(fontSize: 12)),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.blue,
+            side: const BorderSide(color: AppColors.border),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return Row(children: buttons);
+  }
+
+  Widget _buildDownloadingBanner(DocumentDownloadProgress progressState) {
+    final pct = progressState.progress != null
+        ? '${(progressState.progress! * 100).round()}%'
+        : null;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.lightBlue,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.downloading, size: 16, color: AppColors.blue),
+              const SizedBox(width: 8),
+              Text(
+                pct != null
+                    ? 'Downloading document ($pct)...'
+                    : 'Downloading document...',
+                style: AppTypography.body(
+                  11,
+                  color: AppColors.blue,
+                  weight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: progressState.progress,
+              minHeight: 5,
+              backgroundColor: Colors.white,
+              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.blue),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOfflineAvailableBanner(DownloadedDocumentEntry? entry) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFECFDF5),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFA7F3D0)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.offline_pin,
+            size: 18,
+            color: Color(0xFF059669),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              entry != null
+                  ? 'Available offline (${entry.fileSize}). Can be opened without internet access.'
+                  : 'Available offline on this device.',
+              style: AppTypography.body(
+                11,
+                color: const Color(0xFF065F46),
+                weight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusAlertBanner({
+    required IconData icon,
+    required Color bgColor,
+    required Color borderColor,
+    required Color iconColor,
+    required Color textColor,
+    required String message,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderColor),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 17, color: iconColor),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: AppTypography.body(11, color: textColor),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildAccessGate(
       BuildContext context, AppState state, Document doc) {
     return Container(
@@ -323,61 +684,138 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     );
   }
 
-  Future<void> _handleDownload(Document doc) async {
+  Future<void> _handleDownload(
+    Document doc,
+    DocumentDownloadService service, {
+    required bool canDownload,
+  }) async {
     final state = context.read<AppState>();
-    setState(() => downloading = true);
+    final result = await service.downloadDocument(
+      doc,
+      repository: state.documentRepository,
+      canDownload: canDownload,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        backgroundColor: result.success
+            ? const Color(0xFF10B981)
+            : const Color(0xFFDC2626),
+      ),
+    );
+  }
 
-    try {
-      final downloadUrl = await state.documentRepository.downloadDocument(doc.id);
-      if (!mounted) return;
-
-      bool opened = false;
-      final uri = Uri.tryParse(downloadUrl);
-      if (uri != null && await canLaunchUrl(uri)) {
-        opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      }
-
-      if (!mounted) return;
-      if (!opened) {
-        setState(() {
-          downloading = false;
-          downloaded = false;
-        });
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              downloadUrl.isNotEmpty
-                  ? 'Document retrieved, but could not open viewer for URL: $downloadUrl'
-                  : 'Document retrieved, but could not launch external viewer.',
-            ),
-            backgroundColor: const Color(0xFFF59E0B),
-          ),
-        );
-        return;
-      }
-
-      setState(() {
-        downloading = false;
-        downloaded = true;
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Authorized document opened in external viewer.'),
-          backgroundColor: Color(0xFF10B981),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => downloading = false);
+  Future<void> _handleOpenDocument(
+    Document doc,
+    DocumentDownloadService service, {
+    required bool isAuthorized,
+  }) async {
+    final state = context.read<AppState>();
+    final result = await service.openDocument(
+      doc,
+      repository: state.documentRepository,
+      canView: isAuthorized,
+    );
+    if (!mounted) return;
+    if (!result.success) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString()),
-          backgroundColor: const Color(0xFFDC2626),
+          content: Text(result.message),
+          backgroundColor: result.missingLocalFile || result.isNetworkError
+              ? const Color(0xFFF59E0B)
+              : const Color(0xFFDC2626),
+        ),
+      );
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        backgroundColor: const Color(0xFF10B981),
+      ),
+    );
+  }
+
+  Future<void> _handlePlayVideo(
+    Document doc,
+    DocumentDownloadService service, {
+    required bool isAuthorized,
+  }) async {
+    final state = context.read<AppState>();
+    final resolved = await service.resolveVideoSource(
+      doc,
+      repository: state.documentRepository,
+      canView: isAuthorized,
+    );
+    if (!mounted) return;
+
+    if (resolved.sourceUrl == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            resolved.errorMessage ?? 'Video source is currently unavailable.',
+          ),
+          backgroundColor: resolved.isNetworkError
+              ? const Color(0xFFF59E0B)
+              : const Color(0xFFDC2626),
+        ),
+      );
+      return;
+    }
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => VideoPlayerScreen(
+          title: doc.title,
+          videoSource: resolved.sourceUrl,
+          isOffline: resolved.isOffline,
+          description: doc.description,
+          sessionFactory: widget.videoSessionFactory,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleShare(
+    Document doc,
+    DocumentDownloadService service,
+    bool isAuthorized,
+  ) async {
+    final state = context.read<AppState>();
+    setState(() => _sharing = true);
+    final result = await service.shareDocument(
+      doc,
+      repository: state.documentRepository,
+      canView: isAuthorized,
+    );
+    if (!mounted) return;
+    setState(() => _sharing = false);
+
+    if (!result.success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.message),
+          backgroundColor: result.missingLocalFile
+              ? const Color(0xFFF59E0B)
+              : const Color(0xFFDC2626),
         ),
       );
     }
+  }
+
+  Future<void> _handleRemoveOffline(
+    Document doc,
+    DocumentDownloadService service,
+  ) async {
+    await service.removeDownloadedDocument(doc.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Removed "${doc.title}" from offline saved documents.'),
+      ),
+    );
   }
 
   void _promptUnauthorized(BuildContext context, Document doc) {
@@ -385,7 +823,6 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       context: context,
       builder: (dContext) => AlertDialog(
         title: const Text('Access Restricted'),
-
         content: Text(
           'This document requires ${doc.accessLevel.label} permissions. Please sign in with an authorized account.',
         ),
@@ -406,7 +843,14 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     );
   }
 
-  Widget _downloadButtonContent(bool isAuthorized) {
+  Widget _primaryButtonContent({
+    required bool isAuthorized,
+    required bool downloading,
+    required bool downloaded,
+    required bool isOpening,
+    required bool isVideo,
+    required DocumentDownloadProgress progressState,
+  }) {
     if (!isAuthorized) {
       return const Row(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -418,7 +862,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         ],
       );
     }
-    if (downloading) {
+    if (isOpening) {
       return const Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -427,12 +871,48 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             height: 16,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+              valueColor: AlwaysStoppedAnimation<Color>(AppColors.blue),
             ),
           ),
           SizedBox(width: 9),
-          Text('DOWNLOADING...',
+          Text('OPENING DOCUMENT...',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+        ],
+      );
+    }
+    if (downloading) {
+      final pct = progressState.progress != null
+          ? ' ${(progressState.progress! * 100).round()}%'
+          : '';
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(
+              value: progressState.progress,
+              strokeWidth: 2,
+              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.blue),
+            ),
+          ),
+          const SizedBox(width: 9),
+          Text('DOWNLOADING$pct...',
+              style:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+        ],
+      );
+    }
+    if (isVideo) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.play_circle_outline, size: 18),
+          const SizedBox(width: 7),
+          Text(
+            downloaded ? 'PLAY OFFLINE VIDEO' : 'PLAY VIDEO',
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
         ],
       );
     }
@@ -440,9 +920,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       return const Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.check, size: 17),
+          Icon(Icons.folder_open, size: 17),
           SizedBox(width: 7),
-          Text('DOWNLOADED',
+          Text('OPEN OFFLINE DOCUMENT',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
         ],
       );
@@ -501,12 +981,15 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     );
   }
 
-  Document? _findDocument(AppState state) {
+  Document? _findDocument(AppState state, DocumentDownloadService service) {
+    if (widget.document != null) return widget.document;
     final requestedId = widget.documentId;
     if (requestedId != null) {
       try {
         return state.documentItems.firstWhere((d) => d.id == requestedId);
       } catch (_) {}
+      final savedEntry = service.getDownloadedEntry(requestedId);
+      if (savedEntry != null) return savedEntry.toDocument();
       try {
         return documents.firstWhere((d) => d.id == requestedId);
       } catch (_) {}
@@ -517,8 +1000,11 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     return null;
   }
 
-  Product? _findRelatedProduct(String? productId) {
+  Product? _findRelatedProduct(AppState state, String? productId) {
     if (productId == null) return null;
+    try {
+      return state.productItems.firstWhere((product) => product.id == productId);
+    } catch (_) {}
     try {
       return products.firstWhere((product) => product.id == productId);
     } catch (_) {
@@ -552,6 +1038,8 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         return const Color(0xFFEF4444);
       case 'warranty':
         return const Color(0xFF6B7280);
+      case 'videos':
+        return AppColors.blue;
       default:
         return AppColors.blue;
     }

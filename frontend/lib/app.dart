@@ -11,10 +11,31 @@ import 'screens/search_screen.dart';
 import 'screens/support_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/profile_screen.dart';
-import 'screens/employee_portal_screen.dart';
-import 'screens/oem_portal_screen.dart';
+import 'screens/register_screen.dart';
+import 'screens/about_screen.dart';
 import 'screens/admin_dashboard_screen.dart';
+import 'screens/asset_library_screen.dart';
+import 'screens/bookmarks_screen.dart';
+import 'screens/claims_portal_screen.dart';
+import 'screens/contact_support_screen.dart';
+import 'screens/dealer_portal_screen.dart';
+import 'screens/dealer_stock_report_screen.dart';
+import 'screens/dealer_support_screen.dart';
+import 'screens/distributor_portal_screen.dart';
+import 'screens/distributor_pricing_screen.dart';
+import 'screens/distributor_support_screen.dart';
+import 'screens/employee_portal_screen.dart';
 import 'screens/error_screen.dart';
+import 'screens/faq_screen.dart';
+import 'screens/language_screen.dart';
+import 'screens/legal_screen.dart';
+import 'screens/notifications_screen.dart';
+import 'screens/oem_portal_screen.dart';
+import 'screens/product_updates_screen.dart';
+import 'screens/settings_screen.dart';
+import 'screens/testimonials_screen.dart';
+import 'screens/training_centre_screen.dart';
+import 'screens/voc_feedback_screen.dart';
 
 
 // ============================================================================
@@ -51,15 +72,39 @@ class CamsoApp extends StatelessWidget {
       },
       routes: {
         '/login': (_) => const LoginScreen(),
+        '/register': (_) => const RegisterScreen(),
         '/profile': (_) => const ProfileScreen(),
+        '/bookmarks': (_) => const BookmarksScreen(),
+        '/settings': (_) => const SettingsScreen(),
+        '/language': (_) => const LanguageScreen(),
+        '/notifications': (_) => const NotificationsScreen(),
+        '/product-updates': (_) => const ProductUpdatesScreen(),
+        '/dealer-support': (_) => const DealerSupportScreen(),
+        '/faq': (_) => const FAQScreen(),
+        '/testimonials': (_) => const TestimonialsScreen(),
+        '/voc-feedback': (_) => const VOCFeedbackScreen(),
+        '/contact-support': (_) => const ContactSupportScreen(),
+        '/about': (_) => const AboutScreen(),
+        '/legal': (_) => const LegalScreen(),
         '/calculators': (_) => const CalculatorsScreen(),
+        '/dealer-portal': (_) => const DealerPortalScreen(),
+        '/distributor-portal': (_) => const DistributorPortalScreen(),
+        '/distributor-support': (_) => const DistributorSupportScreen(),
         '/employee-portal': (_) => const EmployeePortalScreen(),
         '/oem-portal': (_) => const OemPortalScreen(),
         '/admin-dashboard': (_) => const AdminDashboardScreen(),
+        '/asset-library': (_) => const AssetLibraryScreen(),
+        '/claims-portal': (_) => const ClaimsPortalScreen(),
+        '/dealer-stock-report': (_) => const DealerStockReportScreen(),
+        '/pricing-updates': (_) => const DistributorPricingScreen(),
+        '/training-centre': (_) => const TrainingCentreScreen(),
         '/error': (_) => const ErrorScreen(),
         '/no-internet': (_) => const ErrorScreen.noInternet(),
         '/server-error': (_) => const ErrorScreen.serverError(),
       },
+      onUnknownRoute: (_) => MaterialPageRoute(
+        builder: (_) => const ErrorScreen(),
+      ),
       home: const SplashScreen(),
     );
   }
@@ -145,13 +190,7 @@ class _MainBottomNavigationBar extends StatelessWidget {
       (
         icon: Icons.calculate_outlined,
         activeIcon: Icons.calculate,
-        label: state.language == 'fr'
-            ? 'Calculateurs'
-            : state.language == 'de'
-                ? 'Rechner'
-                : state.language == 'it'
-                    ? 'Calcolatori'
-                    : 'Calculators',
+        label: state.tr('nav_calculators'),
       ),
     ];
 
@@ -348,31 +387,31 @@ class _SecondaryBottomNavigationBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
 
-    const items = [
+    final items = [
       (
         icon: Icons.home_outlined,
         activeIcon: Icons.home,
-        label: 'Home',
+        label: state.tr('nav_home'),
       ),
       (
         icon: Icons.grid_view_outlined,
         activeIcon: Icons.grid_view,
-        label: 'Products',
+        label: state.tr('nav_products'),
       ),
       (
         icon: Icons.search_outlined,
         activeIcon: Icons.search,
-        label: 'Search',
+        label: state.tr('nav_search'),
       ),
       (
         icon: Icons.support_agent_outlined,
         activeIcon: Icons.support_agent,
-        label: 'Support',
+        label: state.tr('nav_support'),
       ),
       (
-        icon: Icons.person_outline,
-        activeIcon: Icons.person,
-        label: 'Profile',
+        icon: Icons.calculate_outlined,
+        activeIcon: Icons.calculate,
+        label: state.tr('nav_calculators'),
       ),
     ];
 

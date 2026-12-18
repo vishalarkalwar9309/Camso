@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../components/portal_summary_widgets.dart';
+import '../core/utils/ui_feedback.dart';
 import '../models/document.dart';
 import '../state/app_state.dart';
 import '../theme/colors.dart';
@@ -28,7 +30,9 @@ class _OemPortalScreenState extends State<OemPortalScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final isAuthorized = context.watch<AppState>().permissions.canViewOemResources;
+    final state = context.watch<AppState>();
+    if (state.isRoleLoading) return;
+    final isAuthorized = state.permissions.canViewOemResources;
     if (isAuthorized && !_hasLoaded && !_isLoading) {
       _hasLoaded = true;
       _loadOemData();
@@ -59,7 +63,7 @@ class _OemPortalScreenState extends State<OemPortalScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorMessage = e.toString();
+          _errorMessage = CamsoFeedback.sanitizeError(e);
           _isLoading = false;
         });
       }
@@ -81,8 +85,10 @@ class _OemPortalScreenState extends State<OemPortalScreen> {
           style: AppTypography.heading(20, color: Colors.white),
         ),
       ),
-      body: !isAuthorized
-          ? _buildUnauthorizedView(context)
+      body: state.isRoleLoading
+          ? const PortalRoleLoadingView()
+          : !isAuthorized
+              ? _buildUnauthorizedView(context)
           : _isLoading
               ? const Center(
                   child: CircularProgressIndicator(color: AppColors.orange),

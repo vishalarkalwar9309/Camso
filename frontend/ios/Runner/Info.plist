@@ -70,6 +70,14 @@
 	<string>CAMSO needs your location to display nearby dealers, service centers, and driving distances.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>CAMSO needs your location to display nearby dealers, service centers, and driving distances.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>CAMSO needs microphone access to search products using voice input.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>CAMSO uses speech recognition to convert your voice query into product search text.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>CAMSO needs camera access to capture product or equipment photos for image search.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>CAMSO needs photo library access to select product or equipment images for image search.</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>https</string>

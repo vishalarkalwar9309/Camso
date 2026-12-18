@@ -88,11 +88,13 @@ For warranty claims, contact your authorized CAMSO dealer or distributor with pr
 
   @override
   Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+
     return Scaffold(
       backgroundColor: const Color(0xFFF2F4F8),
       appBar: AppBar(
         title: Text(
-          'LEGAL & PRIVACY',
+          state.tr('header_legal'),
           style: AppTypography.heading(24),
         ),
       ),

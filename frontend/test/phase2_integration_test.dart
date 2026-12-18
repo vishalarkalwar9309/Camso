@@ -434,7 +434,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Select category
-      await tester.tap(find.text('Product Quality'));
+      await tester.tap(find.text('Product Feedback'));
       await tester.pumpAndSettle();
 
       // Select 5 stars (star_border icons before selection)

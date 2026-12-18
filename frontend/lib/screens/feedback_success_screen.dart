@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../app.dart';
+import '../state/app_state.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
-import 'home_screen.dart';
-import 'products_screen.dart';
 
 class FeedbackSuccessScreen extends StatelessWidget {
   const FeedbackSuccessScreen({super.key});
@@ -125,11 +126,11 @@ class FeedbackSuccessScreen extends StatelessWidget {
 
                       child: ElevatedButton(
                         onPressed: () {
+                          context.read<AppState>().setTab(0);
                           Navigator.pushAndRemoveUntil(
                             context,
                             MaterialPageRoute(
-                              builder: (_) =>
-                                  const HomeScreen(),
+                              builder: (_) => const MainNavigation(),
                             ),
                             (route) => false,
                           );
@@ -168,11 +169,11 @@ class FeedbackSuccessScreen extends StatelessWidget {
 
                       child: OutlinedButton(
                         onPressed: () {
+                          context.read<AppState>().setTab(1);
                           Navigator.pushAndRemoveUntil(
                             context,
                             MaterialPageRoute(
-                              builder: (_) =>
-                                  const ProductsScreen(),
+                              builder: (_) => const MainNavigation(),
                             ),
                             (route) => false,
                           );

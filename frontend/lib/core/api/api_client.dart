@@ -198,6 +198,41 @@ class ApiClient {
     }
   }
 
+  /// Execute multipart file upload POST request
+  Future<ApiResponse<dynamic>> postMultipart(
+    String path, {
+    required String fieldName,
+    required List<int> bytes,
+    required String filename,
+    Map<String, String>? fields,
+    Map<String, String>? headers,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    try {
+      final uri = _buildUri(path);
+      final request = http.MultipartRequest('POST', uri);
+      final builtHeaders = _buildHeaders(headers)..remove('Content-Type');
+      request.headers.addAll(builtHeaders);
+      if (fields != null && fields.isNotEmpty) {
+        request.fields.addAll(fields);
+      }
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          fieldName,
+          bytes,
+          filename: filename,
+        ),
+      );
+      final streamed = await _client.send(request).timeout(timeout);
+      final response = await http.Response.fromStream(streamed);
+      return _parseResponse(response);
+    } on TimeoutException {
+      return ApiResponse.failure('Request timed out. Please check your connection.', statusCode: 408);
+    } catch (e) {
+      return ApiResponse.failure('Network connection error: $e', statusCode: 0);
+    }
+  }
+
   ApiResponse<dynamic> _parseResponse(http.Response response) {
     final statusCode = response.statusCode;
     final responseBody = response.body;

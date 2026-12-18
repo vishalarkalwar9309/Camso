@@ -14,24 +14,24 @@ class CamsoBottomNav extends StatelessWidget {
     final tabs = [
       (
         Icons.home_outlined,
-        'Home',
+        state.tr('nav_home'),
       ),
       (
         Icons.radio_button_unchecked,
-        'Products',
+        state.tr('nav_products'),
       ),
       (
         Icons.search,
-        'Search',
+        state.tr('nav_search'),
       ),
       (
         Icons.description_outlined,
-        'Support',
+        state.tr('nav_support'),
       ),
       (
-  Icons.calculate_outlined,
-  'Calculators',
-),
+        Icons.calculate_outlined,
+        state.tr('nav_calculators'),
+      ),
     ];
 
     return Container(

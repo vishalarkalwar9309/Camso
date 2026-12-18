@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/utils/ui_feedback.dart';
+import '../models/product.dart';
 import '../repositories/product_repository.dart';
 import '../state/app_state.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
 import 'product_listing_screen.dart';
+import 'product_selector_screen.dart';
+import 'reverse_track_selector_screen.dart';
+import 'rubber_pad_selector_screen.dart';
 
 class ProductsScreen extends StatefulWidget {
   final ProductRepository? repository;
@@ -18,6 +23,7 @@ class ProductsScreen extends StatefulWidget {
 
 class _ProductsScreenState extends State<ProductsScreen> {
   List<Map<String, dynamic>> _categories = [];
+  List<Product> _products = [];
   int _totalProducts = 0;
   bool _isLoading = true;
   String? _errorMessage;
@@ -47,17 +53,18 @@ class _ProductsScreenState extends State<ProductsScreen> {
       if (!mounted) return;
 
       final cats = results[0] as List<Map<String, dynamic>>;
-      final prods = results[1] as List<dynamic>;
+      final prods = results[1] as List<Product>;
 
       setState(() {
         _categories = cats;
+        _products = prods;
         _totalProducts = prods.length;
         _isLoading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString();
+        _errorMessage = CamsoFeedback.sanitizeError(e);
         _isLoading = false;
       });
     }
@@ -65,7 +72,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = context.read<AppState>();
+    final state = context.watch<AppState>();
 
     return Scaffold(
       backgroundColor: const Color(0xFFF2F4F8),
@@ -86,7 +93,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'PRODUCTS',
+                          state.tr('header_products'),
                           style: AppTypography.heading(28).copyWith(
                             color: Colors.white,
                             letterSpacing: 1.5,
@@ -95,7 +102,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          'Compact Construction Range',
+                          state.tr('prod_subtitle'),
                           style: AppTypography.body(
                             12,
                             color: Colors.white.withValues(alpha: 0.6),
@@ -180,6 +187,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
                       ] else if (_categories.isEmpty) ...[
                         _buildEmptyState(),
                       ] else ...[
+                        // QUICK BROWSE: ALL / TIRES / TRACKS
+                        _buildRangeQuickBrowse(context),
+                        const SizedBox(height: 20),
+
                         // CATEGORY LIST
                         Column(
                           children: List.generate(
@@ -190,18 +201,261 @@ class _ProductsScreenState extends State<ProductsScreen> {
                                 padding: EdgeInsets.only(
                                   bottom: index == _categories.length - 1 ? 0 : 14,
                                 ),
-                                child: _categoryCard(context, category, index),
+                                child: _categoryCard(context, category),
                               );
                             },
                           ),
                         ),
                       ],
+
+                      const SizedBox(height: 28),
+                      _buildDiscoveryToolsSection(context),
                     ],
                   ),
                 ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRangeQuickBrowse(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _quickRangeButton(
+            context,
+            label: 'All Products',
+            icon: Icons.apps_outlined,
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProductListingScreen(
+                    categoryId: 'all',
+                    categoryName: 'All Products',
+                    repository: widget.repository,
+                    initialQuickFilter: 'All',
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _quickRangeButton(
+            context,
+            label: 'Tires',
+            icon: Icons.tire_repair_outlined,
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProductListingScreen(
+                    categoryId: 'all',
+                    categoryName: 'Compact Construction Tires',
+                    repository: widget.repository,
+                    initialQuickFilter: 'Tires',
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _quickRangeButton(
+            context,
+            label: 'Tracks',
+            icon: Icons.linear_scale_outlined,
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProductListingScreen(
+                    categoryId: 'all',
+                    categoryName: 'Tracks',
+                    repository: widget.repository,
+                    initialQuickFilter: 'Tracks',
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _quickRangeButton(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 16, color: AppColors.blue),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.body(
+                    12,
+                    color: AppColors.blue,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDiscoveryToolsSection(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'PRODUCT DISCOVERY & SELECTORS',
+            style: AppTypography.heading(18, color: AppColors.blue),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _selectorTile(
+          context,
+          title: 'Product Selector',
+          subtitle: 'Step-by-step tire & track finder by equipment and application',
+          icon: Icons.manage_search_outlined,
+          accent: AppColors.blue,
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ProductSelectorScreen(
+                  repository: widget.repository,
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 10),
+        _selectorTile(
+          context,
+          title: 'Reverse Track Selector',
+          subtitle: 'Find replacement tracks by equipment, size, or track dimensions',
+          icon: Icons.swap_horiz_outlined,
+          accent: AppColors.orange,
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ReverseTrackSelectorScreen(
+                  repository: widget.repository,
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 10),
+        _selectorTile(
+          context,
+          title: 'Rubber Pad Selector',
+          subtitle: 'Identify compatible rubber pads by machine and shoe attributes',
+          icon: Icons.layers_outlined,
+          accent: AppColors.navy,
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => RubberPadSelectorScreen(
+                  repository: widget.repository,
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _selectorTile(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color accent,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: accent, size: 24),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: AppTypography.body(
+                        14,
+                        color: AppColors.text,
+                        weight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      style: AppTypography.body(12, color: AppColors.body),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: AppColors.muted),
+            ],
+          ),
         ),
       ),
     );
@@ -394,15 +648,28 @@ class _ProductsScreenState extends State<ProductsScreen> {
   Widget _categoryCard(
     BuildContext context,
     Map<String, dynamic> category,
-    int index,
   ) {
     final catId = category['id']?.toString().isNotEmpty == true
         ? category['id'].toString()
         : category['slug']?.toString() ?? '';
+    final catSlug = category['slug']?.toString() ?? '';
     final catName = category['name']?.toString() ?? 'Category';
     final imageUrl = category['image']?.toString() ??
         category['icon_url']?.toString() ??
         '';
+    final hasNetworkImage =
+        imageUrl.startsWith('http://') || imageUrl.startsWith('https://');
+
+    final matchingProducts = _products.where((p) {
+      return p.category == catId ||
+          (catSlug.isNotEmpty && p.category == catSlug) ||
+          p.categoryName.toLowerCase() == catName.toLowerCase();
+    }).toList();
+
+    final count = category['count'] ??
+        (matchingProducts.isNotEmpty ? matchingProducts.length : null);
+    final hasNew = category['is_new'] == true ||
+        matchingProducts.any((p) => p.isNew);
 
     return GestureDetector(
       onTap: () {
@@ -412,6 +679,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
             builder: (_) => ProductListingScreen(
               categoryId: catId,
               categoryName: catName,
+              repository: widget.repository,
             ),
           ),
         );
@@ -432,7 +700,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
             SizedBox(
               width: 108,
               height: 88,
-              child: imageUrl.isNotEmpty
+              child: hasNetworkImage
                   ? Image.network(
                       imageUrl,
                       fit: BoxFit.cover,
@@ -479,8 +747,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
                           ),
                           const SizedBox(height: 5),
                           Text(
-                            category['count'] != null
-                                ? '${category['count']} products'
+                            count != null
+                                ? '$count products'
                                 : 'Explore range',
                             style: AppTypography.body(
                               12,
@@ -492,7 +760,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     ),
 
                     // NEW BADGE
-                    if (index < 2) ...[
+                    if (hasNew) ...[
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,

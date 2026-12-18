@@ -3,6 +3,7 @@ import 'dart:async';
 import '../core/api/api_client.dart';
 import '../data/mock_data.dart';
 import '../models/product.dart';
+import '../models/product_availability.dart';
 
 /// Custom exception thrown when product or category operations fail.
 class ProductException implements Exception {
@@ -201,18 +202,65 @@ class ProductRepository {
   }
 
   /// Fetch available filter specifications for a category.
+  ///
+  /// Handles both `{ category_id, filters: [...] }` and direct list responses.
   Future<List<Map<String, dynamic>>> getCategoryFilters(String categoryId) async {
     final res = await _apiClient.get(
       '/categories/$categoryId/filters',
       timeout: const Duration(seconds: 10),
     );
 
-    if (res.isSuccess && res.data is List) {
-      return List<Map<String, dynamic>>.from(res.data as List);
+    if (res.isSuccess && res.data != null) {
+      final rawFilters = res.data is List
+          ? res.data as List
+          : (res.data is Map && res.data['filters'] is List)
+              ? res.data['filters'] as List
+              : null;
+      if (rawFilters != null) {
+        return rawFilters
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    }
+
+    if (res.statusCode == 404) {
+      return const [];
     }
 
     throw ProductException(
       res.errorMessage ?? 'Failed to load category filters.',
+      statusCode: res.statusCode,
+    );
+  }
+
+  /// Fetch real-time stock, distributor availability, and lead time for a product.
+  ///
+  /// Returns null when the availability endpoint or record is not yet configured
+  /// (404/501) so callers can display an explicit pending/unavailable state
+  /// without fabricating stock numbers.
+  Future<ProductAvailability?> getProductAvailability(String productIdOrPid) async {
+    final encoded = Uri.encodeComponent(productIdOrPid);
+    final res = await _apiClient.get(
+      '/products/$encoded/availability',
+      timeout: const Duration(seconds: 10),
+    );
+
+    if (res.isSuccess) {
+      if (res.data is Map) {
+        return ProductAvailability.tryFromJson(
+          Map<String, dynamic>.from(res.data as Map),
+        );
+      }
+      return null;
+    }
+
+    if (res.statusCode == 404 || res.statusCode == 501) {
+      return null;
+    }
+
+    throw ProductException(
+      res.errorMessage ?? 'Failed to load product availability.',
       statusCode: res.statusCode,
     );
   }

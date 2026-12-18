@@ -1,40 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../components/document_card.dart';
+import '../components/product_card.dart';
+import '../core/utils/ui_feedback.dart';
+import '../data/mock_data.dart';
 import '../models/product.dart';
 import '../state/app_state.dart';
-import '../data/mock_data.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
-import '../components/product_card.dart';
-import '../components/document_card.dart';
-import 'testimonial_detail_screen.dart';
+import 'login_screen.dart';
 import 'products_screen.dart';
+import 'testimonial_detail_screen.dart';
 
 class BookmarksScreen extends StatefulWidget {
   const BookmarksScreen({super.key});
 
   @override
-  State<BookmarksScreen> createState() =>
-      _BookmarksScreenState();
+  State<BookmarksScreen> createState() => _BookmarksScreenState();
 }
 
-class _BookmarksScreenState
-    extends State<BookmarksScreen> {
-
-  // ============================================================
-  // MAIN TAB
-  // ============================================================
-
+class _BookmarksScreenState extends State<BookmarksScreen> {
+  // 0 = Products, 1 = Documents, 2 = Stories
   int selectedTab = 0;
-
-  // 0 = Products
-  // 1 = Documents
-  // 2 = Stories
-
-  // ============================================================
-  // FILTERS
-  // ============================================================
 
   String productFilter = 'all';
   String documentFilter = 'all';
@@ -54,107 +42,127 @@ class _BookmarksScreenState
 
   Future<void> _loadBookmarks() async {
     final state = context.read<AppState>();
+    final isDemo =
+        state.session?.accessToken?.startsWith('demo_mode_') == true;
+    final hasLiveBackendToken =
+        state.loggedIn && !isDemo;
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
-      final items = await state.bookmarkRepository.getBookmarkedProducts();
+      final deviceId = state.loggedIn ? null : state.session?.userId;
+      final items = await state.bookmarkRepository.getBookmarkedProducts(
+        deviceId: deviceId,
+      );
       if (!mounted) return;
+      for (final p in items) {
+        state.bookmarks.add(p.id);
+      }
       setState(() {
         _liveBookmarkedProducts = items;
         _isLoading = false;
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _errorMessage = e.toString();
-        _isLoading = false;
-      });
+      if (!hasLiveBackendToken) {
+        // Guests and offline demo users retain locally bookmarked products
+        setState(() {
+          _liveBookmarkedProducts = const [];
+          _errorMessage = null;
+          _isLoading = false;
+        });
+      } else {
+        setState(() {
+          _errorMessage = CamsoFeedback.sanitizeError(e);
+          _isLoading = false;
+        });
+      }
     }
   }
 
-  final List<Map<String, String>> productFilters = [
-    {'key': 'all', 'label': 'All'},
-    {'key': 'skid-steer', 'label': 'Skid Steer'},
-    {'key': 'telehandler', 'label': 'Telehandler'},
-    {'key': 'rubber-tracks', 'label': 'Rubber Tracks'},
-    {'key': 'steel-tracks', 'label': 'Steel Tracks'},
-    {'key': 'backhoe', 'label': 'Backhoe'},
-    {'key': 'excavator', 'label': 'Excavator'},
-  ];
+  List<Product> _resolveBookmarkedProducts(AppState state) {
+    final byId = <String, Product>{};
+    for (final p in _liveBookmarkedProducts) {
+      if (state.isBookmarked(p.id)) {
+        byId[p.id] = p;
+      }
+    }
+    for (final p in state.productItems) {
+      if (state.isBookmarked(p.id)) {
+        byId.putIfAbsent(p.id, () => p);
+      }
+    }
+    for (final p in products) {
+      if (state.isBookmarked(p.id)) {
+        byId.putIfAbsent(p.id, () => p);
+      }
+    }
+    return byId.values.toList();
+  }
 
-  final List<Map<String, String>> documentFilters = [
-    {'key': 'all', 'label': 'All'},
-    {'key': 'brochures', 'label': 'Brochures'},
-    {'key': 'manuals', 'label': 'Manuals'},
-    {'key': 'maintenance', 'label': 'Maintenance'},
-    {'key': 'technical', 'label': 'Technical'},
-    {'key': 'warranty', 'label': 'Warranty'},
-  ];
+  List<Map<String, String>> _productFilters(AppState state) => [
+        {'key': 'all', 'label': state.tr('bm_filter_all')},
+        {'key': 'skid-steer', 'label': 'Skid Steer'},
+        {'key': 'telehandler', 'label': 'Telehandler'},
+        {'key': 'rubber-tracks', 'label': 'Rubber Tracks'},
+        {'key': 'steel-tracks', 'label': 'Steel Tracks'},
+        {'key': 'backhoe', 'label': 'Backhoe'},
+        {'key': 'excavator', 'label': 'Excavator'},
+      ];
 
-  final List<Map<String, String>> storyFilters = [
-    {'key': 'all', 'label': 'All'},
-    {'key': 'Customer Story', 'label': 'Customer'},
-    {'key': 'Product Story', 'label': 'Product'},
-    {'key': 'Tutorial', 'label': 'Tutorial'},
-    {'key': 'Replacement Story', 'label': 'Replacement'},
-  ];
+  List<Map<String, String>> _documentFilters(AppState state) => [
+        {'key': 'all', 'label': state.tr('bm_filter_all')},
+        {'key': 'brochures', 'label': 'Brochures'},
+        {'key': 'manuals', 'label': 'Manuals'},
+        {'key': 'maintenance', 'label': 'Maintenance'},
+        {'key': 'technical', 'label': 'Technical'},
+        {'key': 'warranty', 'label': 'Warranty'},
+      ];
 
-  // ============================================================
-  // BUILD
-  // ============================================================
+  List<Map<String, String>> _storyFilters(AppState state) => [
+        {'key': 'all', 'label': state.tr('bm_filter_all')},
+        {'key': 'Customer Story', 'label': 'Customer'},
+        {'key': 'Product Story', 'label': 'Product'},
+        {'key': 'Tutorial', 'label': 'Tutorial'},
+        {'key': 'Replacement Story', 'label': 'Replacement'},
+      ];
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
 
-    // Use live bookmarked products from API, plus any products matching current IDs
-    final bookmarkedProducts = _liveBookmarkedProducts.isNotEmpty
-        ? _liveBookmarkedProducts
-        : products.where((p) => state.isBookmarked(p.id)).toList();
-
-    final bookmarkedDocs = state.documentItems
-        .where((d) => state.isBookmarked(d.id))
-        .toList();
-
-    final bookmarkedStories = testimonials
-        .where((s) => state.isBookmarked(s.id))
-        .toList();
+    final bookmarkedProducts = _resolveBookmarkedProducts(state);
+    final bookmarkedDocs =
+        state.documentItems.where((d) => state.isBookmarked(d.id)).toList();
+    final bookmarkedStories =
+        testimonials.where((s) => state.isBookmarked(s.id)).toList();
 
     final filteredProducts = productFilter == 'all'
         ? bookmarkedProducts
         : bookmarkedProducts.where((p) {
-            return p.category == productFilter || p.categoryName.toLowerCase().contains(productFilter);
+            return p.category == productFilter ||
+                p.categoryName.toLowerCase().contains(productFilter);
           }).toList();
 
     final filteredDocs = documentFilter == 'all'
         ? bookmarkedDocs
-        : bookmarkedDocs.where((d) {
-            return d.category == documentFilter;
-          }).toList();
+        : bookmarkedDocs.where((d) => d.category == documentFilter).toList();
 
     final filteredStories = storyFilter == 'all'
         ? bookmarkedStories
-        : bookmarkedStories.where((s) {
-            return s.type == storyFilter;
-          }).toList();
-
+        : bookmarkedStories.where((s) => s.type == storyFilter).toList();
 
     return Scaffold(
       backgroundColor: AppColors.bg,
-
-      // ==========================================================
-      // HEADER
-      // ==========================================================
-
       appBar: AppBar(
         backgroundColor: AppColors.blue,
         foregroundColor: Colors.white,
         elevation: 0,
         title: Text(
-          'BOOKMARKS',
+          state.tr('header_bookmarks'),
           style: AppTypography.heading(25).copyWith(
             color: Colors.white,
             fontWeight: FontWeight.w800,
@@ -162,31 +170,25 @@ class _BookmarksScreenState
           ),
         ),
       ),
-
       body: Column(
         children: [
-
-          // ======================================================
-          // MAIN TABS
-          // ======================================================
-
           Container(
             height: 52,
             color: Colors.white,
             child: Row(
               children: [
                 _mainTab(
-                  label: 'Products',
+                  label: state.tr('bm_tab_products'),
                   count: bookmarkedProducts.length,
                   index: 0,
                 ),
                 _mainTab(
-                  label: 'Documents',
+                  label: state.tr('bm_tab_documents'),
                   count: bookmarkedDocs.length,
                   index: 1,
                 ),
                 _mainTab(
-                  label: 'Stories',
+                  label: state.tr('bm_tab_stories'),
                   count: bookmarkedStories.length,
                   index: 2,
                 ),
@@ -194,49 +196,79 @@ class _BookmarksScreenState
             ),
           ),
 
-          // ======================================================
-          // FILTER RIBBON
-          // ======================================================
+          if (!state.loggedIn && state.bookmarks.isNotEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              color: AppColors.lightBlue,
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.sync_outlined,
+                    size: 16,
+                    color: AppColors.blue,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      state.tr('bm_guest_sync_banner'),
+                      style: AppTypography.body(11, color: AppColors.blue),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const LoginScreen(),
+                        ),
+                      );
+                    },
+                    child: Text(
+                      state.tr('prof_sign_in'),
+                      style: AppTypography.body(
+                        11,
+                        color: AppColors.orange,
+                        weight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
-          if (selectedTab == 0 &&
-              bookmarkedProducts.isNotEmpty)
+          if (state.bookmarkSyncError != null)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              color: const Color(0xFFFEF3C7),
+              child: Text(
+                state.bookmarkSyncError!,
+                style: AppTypography.body(
+                  11,
+                  color: const Color(0xFF92400E),
+                ),
+              ),
+            ),
+
+          if (selectedTab == 0 && bookmarkedProducts.isNotEmpty)
             _filterRibbon(
-              filters: productFilters,
+              filters: _productFilters(state),
               active: productFilter,
-              onChanged: (value) {
-                setState(() {
-                  productFilter = value;
-                });
-              },
+              onChanged: (value) => setState(() => productFilter = value),
             ),
-
-          if (selectedTab == 1 &&
-              bookmarkedDocs.isNotEmpty)
+          if (selectedTab == 1 && bookmarkedDocs.isNotEmpty)
             _filterRibbon(
-              filters: documentFilters,
+              filters: _documentFilters(state),
               active: documentFilter,
-              onChanged: (value) {
-                setState(() {
-                  documentFilter = value;
-                });
-              },
+              onChanged: (value) => setState(() => documentFilter = value),
             ),
-
-          if (selectedTab == 2 &&
-              bookmarkedStories.isNotEmpty)
+          if (selectedTab == 2 && bookmarkedStories.isNotEmpty)
             _filterRibbon(
-              filters: storyFilters,
+              filters: _storyFilters(state),
               active: storyFilter,
-              onChanged: (value) {
-                setState(() {
-                  storyFilter = value;
-                });
-              },
+              onChanged: (value) => setState(() => storyFilter = value),
             ),
-
-          // ======================================================
-          // CONTENT
-          // ======================================================
 
           Expanded(
             child: _isLoading
@@ -250,14 +282,19 @@ class _BookmarksScreenState
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.error_outline,
-                                  size: 48, color: AppColors.textSubtle),
+                              const Icon(
+                                Icons.error_outline,
+                                size: 48,
+                                color: AppColors.textSubtle,
+                              ),
                               const SizedBox(height: 12),
                               Text(
                                 _errorMessage!,
                                 textAlign: TextAlign.center,
-                                style: AppTypography.body(14,
-                                    color: AppColors.textSubtle),
+                                style: AppTypography.body(
+                                  14,
+                                  color: AppColors.textSubtle,
+                                ),
                               ),
                               const SizedBox(height: 16),
                               ElevatedButton(
@@ -265,9 +302,9 @@ class _BookmarksScreenState
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppColors.blue,
                                 ),
-                                child: const Text(
-                                  'Retry',
-                                  style: TextStyle(color: Colors.white),
+                                child: Text(
+                                  state.tr('home_retry'),
+                                  style: const TextStyle(color: Colors.white),
                                 ),
                               ),
                             ],
@@ -276,6 +313,7 @@ class _BookmarksScreenState
                       )
                     : _buildContent(
                         context,
+                        state,
                         bookmarkedProducts,
                         bookmarkedDocs,
                         bookmarkedStories,
@@ -289,10 +327,6 @@ class _BookmarksScreenState
     );
   }
 
-  // ============================================================
-  // MAIN TAB
-  // ============================================================
-
   Widget _mainTab({
     required String label,
     required int count,
@@ -302,61 +336,44 @@ class _BookmarksScreenState
 
     return Expanded(
       child: GestureDetector(
-        onTap: () {
-          setState(() {
-            selectedTab = index;
-          });
-        },
+        onTap: () => setState(() => selectedTab = index),
         child: Container(
           alignment: Alignment.center,
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
-                color: selected
-                    ? AppColors.blue
-                    : Colors.transparent,
+                color: selected ? AppColors.blue : Colors.transparent,
                 width: 2,
               ),
             ),
           ),
           child: Row(
-            mainAxisAlignment:
-                MainAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
                 label,
                 style: AppTypography.body(
                   11,
-                  color: selected
-                      ? AppColors.blue
-                      : AppColors.muted,
+                  color: selected ? AppColors.blue : AppColors.muted,
                   weight: FontWeight.w600,
                 ),
               ),
-
               if (count > 0) ...[
                 const SizedBox(width: 5),
-
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(
+                  padding: const EdgeInsets.symmetric(
                     horizontal: 6,
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: selected
-                        ? AppColors.lightBlue
-                        : AppColors.bg,
-                    borderRadius:
-                        BorderRadius.circular(20),
+                    color: selected ? AppColors.lightBlue : AppColors.bg,
+                    borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
                     count.toString(),
                     style: AppTypography.body(
                       9,
-                      color: selected
-                          ? AppColors.blue
-                          : AppColors.muted,
+                      color: selected ? AppColors.blue : AppColors.muted,
                       weight: FontWeight.w700,
                     ),
                   ),
@@ -369,10 +386,6 @@ class _BookmarksScreenState
     );
   }
 
-  // ============================================================
-  // FILTER RIBBON
-  // ============================================================
-
   Widget _filterRibbon({
     required List<Map<String, String>> filters,
     required String active,
@@ -382,18 +395,11 @@ class _BookmarksScreenState
       height: 54,
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(
-          bottom: BorderSide(
-            color: Color(0xFFF2F4F8),
-          ),
-        ),
+        border: Border(bottom: BorderSide(color: Color(0xFFF2F4F8))),
       ),
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 9,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
         itemCount: filters.length,
         itemBuilder: (context, index) {
           final filter = filters[index];
@@ -402,30 +408,23 @@ class _BookmarksScreenState
           final selected = active == key;
 
           return Padding(
-            padding:
-                const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.only(right: 8),
             child: GestureDetector(
               onTap: () => onChanged(key),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(
+                padding: const EdgeInsets.symmetric(
                   horizontal: 13,
                   vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  color: selected
-                      ? AppColors.blue
-                      : AppColors.bg,
-                  borderRadius:
-                      BorderRadius.circular(30),
+                  color: selected ? AppColors.blue : AppColors.bg,
+                  borderRadius: BorderRadius.circular(30),
                 ),
                 child: Text(
                   label,
                   style: AppTypography.body(
                     10,
-                    color: selected
-                        ? Colors.white
-                        : const Color(0xFF555555),
+                    color: selected ? Colors.white : const Color(0xFF555555),
                     weight: FontWeight.w600,
                   ),
                 ),
@@ -437,16 +436,13 @@ class _BookmarksScreenState
     );
   }
 
-  // ============================================================
-  // CONTENT SWITCH
-  // ============================================================
-
   Widget _buildContent(
     BuildContext context,
-    List bookmarkedProducts,
+    AppState state,
+    List<Product> bookmarkedProducts,
     List bookmarkedDocs,
     List bookmarkedStories,
-    List filteredProducts,
+    List<Product> filteredProducts,
     List filteredDocs,
     List filteredStories,
   ) {
@@ -454,23 +450,20 @@ class _BookmarksScreenState
       if (bookmarkedProducts.isEmpty) {
         return _emptyState(
           context,
-          message: 'No bookmarked products yet',
-          subtitle:
-              'Save products to find them quickly later.',
+          state,
+          message: state.tr('bm_empty_products'),
+          subtitle: state.tr('bm_empty_products_sub'),
         );
       }
-
       if (filteredProducts.isEmpty) {
-        return _noMatch();
+        return _noMatch(state);
       }
-
       return ListView(
         padding: const EdgeInsets.all(16),
         children: filteredProducts
             .map(
               (product) => Padding(
-                padding:
-                    const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.only(bottom: 8),
                 child: ProductCard(
                   product: product,
                   compact: true,
@@ -485,26 +478,21 @@ class _BookmarksScreenState
       if (bookmarkedDocs.isEmpty) {
         return _emptyState(
           context,
-          message: 'No bookmarked documents yet',
-          subtitle:
-              'Save documents to find them quickly later.',
+          state,
+          message: state.tr('bm_empty_docs'),
+          subtitle: state.tr('bm_empty_docs_sub'),
         );
       }
-
       if (filteredDocs.isEmpty) {
-        return _noMatch();
+        return _noMatch(state);
       }
-
       return ListView(
         padding: const EdgeInsets.all(16),
         children: filteredDocs
             .map(
               (document) => Padding(
-                padding:
-                    const EdgeInsets.only(bottom: 8),
-                child: DocumentCard(
-                  doc: document,
-                ),
+                padding: const EdgeInsets.only(bottom: 8),
+                child: DocumentCard(doc: document),
               ),
             )
             .toList(),
@@ -514,55 +502,43 @@ class _BookmarksScreenState
     if (bookmarkedStories.isEmpty) {
       return _emptyState(
         context,
-        message: 'No bookmarked stories yet',
-        subtitle:
-            'Save stories to find them quickly later.',
+        state,
+        message: state.tr('bm_empty_stories'),
+        subtitle: state.tr('bm_empty_stories_sub'),
       );
     }
-
     if (filteredStories.isEmpty) {
-      return _noMatch();
+      return _noMatch(state);
     }
-
     return ListView(
       padding: const EdgeInsets.all(16),
       children: filteredStories
           .map(
             (story) => Padding(
-              padding:
-                  const EdgeInsets.only(bottom: 12),
-              child: _storyCard(
-                context,
-                story,
-              ),
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _storyCard(context, story),
             ),
           )
           .toList(),
     );
   }
 
-  // ============================================================
-  // EMPTY STATE
-  // ============================================================
-
   Widget _emptyState(
-    BuildContext context, {
+    BuildContext context,
+    AppState state, {
     required String message,
     required String subtitle,
   }) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 35,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 35),
         child: Column(
-          mainAxisAlignment:
-              MainAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
               width: 56,
               height: 56,
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 color: AppColors.lightBlue,
                 shape: BoxShape.circle,
               ),
@@ -572,9 +548,7 @@ class _BookmarksScreenState
                 color: AppColors.blue,
               ),
             ),
-
             const SizedBox(height: 12),
-
             Text(
               message,
               textAlign: TextAlign.center,
@@ -584,43 +558,31 @@ class _BookmarksScreenState
                 weight: FontWeight.w600,
               ),
             ),
-
             const SizedBox(height: 5),
-
             Text(
               subtitle,
               textAlign: TextAlign.center,
-              style: AppTypography.body(
-                11,
-                color: AppColors.muted,
-              ),
+              style: AppTypography.body(11, color: AppColors.muted),
             ),
-
             const SizedBox(height: 16),
-
             GestureDetector(
               onTap: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        const ProductsScreen(),
-                  ),
+                  MaterialPageRoute(builder: (_) => const ProductsScreen()),
                 );
               },
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(
+                padding: const EdgeInsets.symmetric(
                   horizontal: 16,
                   vertical: 9,
                 ),
                 decoration: BoxDecoration(
                   color: AppColors.blue,
-                  borderRadius:
-                      BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(9),
                 ),
                 child: Text(
-                  'Browse Products',
+                  state.tr('bm_browse_products'),
                   style: AppTypography.body(
                     11,
                     color: Colors.white,
@@ -635,24 +597,17 @@ class _BookmarksScreenState
     );
   }
 
-  // ============================================================
-  // NO MATCH STATE
-  // ============================================================
-
-  Widget _noMatch() {
+  Widget _noMatch(AppState state) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.only(
-          bottom: 50,
-        ),
+        padding: const EdgeInsets.only(bottom: 50),
         child: Column(
-          mainAxisAlignment:
-              MainAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
               width: 48,
               height: 48,
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 color: AppColors.bg,
                 shape: BoxShape.circle,
               ),
@@ -662,26 +617,19 @@ class _BookmarksScreenState
                 color: AppColors.muted,
               ),
             ),
-
             const SizedBox(height: 12),
-
             Text(
-              'No matches in this category',
+              state.tr('bm_no_match'),
               style: AppTypography.body(
                 13,
                 color: const Color(0xFF333333),
                 weight: FontWeight.w600,
               ),
             ),
-
             const SizedBox(height: 4),
-
             Text(
-              'Try selecting "All" to see everything',
-              style: AppTypography.body(
-                11,
-                color: AppColors.muted,
-              ),
+              state.tr('bm_no_match_sub'),
+              style: AppTypography.body(11, color: AppColors.muted),
             ),
           ],
         ),
@@ -689,24 +637,14 @@ class _BookmarksScreenState
     );
   }
 
-  // ============================================================
-  // STORY CARD
-  // ============================================================
-
-  Widget _storyCard(
-    BuildContext context,
-    dynamic story,
-  ) {
+  Widget _storyCard(BuildContext context, dynamic story) {
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) =>
-                TestimonialDetailScreen(
-              testimonial: story,
-            ),
+            builder: (_) => TestimonialDetailScreen(testimonial: story),
           ),
         );
       },
@@ -714,29 +652,20 @@ class _BookmarksScreenState
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius:
-              BorderRadius.circular(12),
-          border: Border.all(
-            color: AppColors.border,
-          ),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
         ),
         child: Row(
           children: [
-            // ----------------------------------------------------
-            // IMAGE
-            // ----------------------------------------------------
-
             ClipRRect(
-              borderRadius:
-                  BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(9),
               child: SizedBox(
                 width: 56,
                 height: 56,
                 child: Image.network(
                   story.coverImage,
                   fit: BoxFit.cover,
-                  errorBuilder:
-                      (_, __, ___) {
+                  errorBuilder: (_, __, ___) {
                     return Container(
                       color: AppColors.bg,
                       child: const Icon(
@@ -748,28 +677,19 @@ class _BookmarksScreenState
                 ),
               ),
             ),
-
             const SizedBox(width: 12),
-
-            // ----------------------------------------------------
-            // DETAILS
-            // ----------------------------------------------------
-
             Expanded(
               child: Column(
-                crossAxisAlignment:
-                    CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(
+                    padding: const EdgeInsets.symmetric(
                       horizontal: 6,
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
                       color: AppColors.orange,
-                      borderRadius:
-                          BorderRadius.circular(4),
+                      borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
                       story.type,
@@ -780,27 +700,21 @@ class _BookmarksScreenState
                       ),
                     ),
                   ),
-
                   const SizedBox(height: 3),
-
                   Text(
                     story.title,
                     maxLines: 2,
-                    overflow:
-                        TextOverflow.ellipsis,
+                    overflow: TextOverflow.ellipsis,
                     style: AppTypography.body(
                       12,
-                      color:
-                          const Color(0xFF333333),
+                      color: const Color(0xFF333333),
                       weight: FontWeight.w500,
                     ),
                   ),
                 ],
               ),
             ),
-
             const SizedBox(width: 8),
-
             const Icon(
               Icons.chevron_right,
               size: 16,

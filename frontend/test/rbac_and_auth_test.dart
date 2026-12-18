@@ -883,7 +883,7 @@ void main() {
       expect(appState.loggedIn, isFalse);
     });
 
-    test('AppState enforces that users can only bookmark after sign-in', () async {
+    test('AppState allows guest bookmarks locally and syncs them upon sign-in', () async {
       ApiClient().setClientForTesting(MockHttpClient((request) async {
         if (request.url.path == '/api/v1/bookmarks') {
           return http.Response(
@@ -908,24 +908,20 @@ void main() {
 
       final appState = AppState();
 
-      // Guest cannot bookmark
+      // Guest can bookmark locally
       expect(appState.loggedIn, isFalse);
       final guestResult = appState.toggleBookmark('p001');
-      expect(guestResult, isFalse);
-      expect(appState.isBookmarked('p001'), isFalse);
-      expect(appState.bookmarks.contains('p001'), isFalse);
-
-      // Sign in as Dealer
-      await appState.signInAsDemo(AppRole.dealer);
-      expect(appState.loggedIn, isTrue);
-
-      // Authenticated user can bookmark
-      final loggedInResult = appState.toggleBookmark('p001');
-      expect(loggedInResult, isTrue);
+      expect(guestResult, isTrue);
       expect(appState.isBookmarked('p001'), isTrue);
       expect(appState.bookmarks.contains('p001'), isTrue);
 
-      // Can un-bookmark
+      // Sign in as Dealer preserves and syncs guest bookmark
+      await appState.signInAsDemo(AppRole.dealer);
+      expect(appState.loggedIn, isTrue);
+      expect(appState.isBookmarked('p001'), isTrue);
+      expect(appState.lastBookmarkSyncSuccess, isTrue);
+
+      // Can un-bookmark after login
       final removeResult = appState.toggleBookmark('p001');
       expect(removeResult, isTrue);
       expect(appState.isBookmarked('p001'), isFalse);

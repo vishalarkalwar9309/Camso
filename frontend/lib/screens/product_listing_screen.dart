@@ -2,21 +2,27 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../components/product_card.dart';
+import '../core/utils/ui_feedback.dart';
 import '../models/product.dart';
 import '../repositories/product_repository.dart';
 import '../state/app_state.dart';
+import '../theme/colors.dart';
 import '../theme/typography.dart';
 
 class ProductListingScreen extends StatefulWidget {
   final String categoryId;
   final String? categoryName;
   final ProductRepository? repository;
+  final String? initialQuickFilter;
+  final Map<String, Set<String>>? initialAttributeFilters;
 
   const ProductListingScreen({
     super.key,
     required this.categoryId,
     this.categoryName,
     this.repository,
+    this.initialQuickFilter,
+    this.initialAttributeFilters,
   });
 
   @override
@@ -28,7 +34,10 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
   // STATE
   // ============================================================
 
+  late String _activeCategoryId;
   List<Product> _products = [];
+  List<Map<String, dynamic>> _categories = [];
+  Map<String, List<String>> _backendFilterOptions = {};
   bool _isLoading = true;
   String? _errorMessage;
   String _categoryTitle = '';
@@ -36,6 +45,7 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
   int selectedFilter = 0;
   String selectedSort = 'Relevance';
   bool gridView = true;
+  late Map<String, Set<String>> _selectedAttributes;
 
   final List<String> filters = [
     'All',
@@ -55,12 +65,93 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
   @override
   void initState() {
     super.initState();
+    _activeCategoryId = widget.categoryId;
     _categoryTitle = widget.categoryName ?? '';
-    _fetchProducts();
+    if (widget.initialQuickFilter != null) {
+      final idx = filters.indexWhere(
+        (f) => f.toLowerCase() == widget.initialQuickFilter!.toLowerCase(),
+      );
+      if (idx != -1) {
+        selectedFilter = idx;
+      }
+    }
+    _selectedAttributes = {
+      if (widget.initialAttributeFilters != null)
+        for (final entry in widget.initialAttributeFilters!.entries)
+          entry.key: Set<String>.from(entry.value),
+    };
+    _loadInitialData();
   }
 
   ProductRepository get _repo =>
       widget.repository ?? context.read<AppState>().productRepository;
+
+  Future<void> _loadInitialData() async {
+    await Future.wait([
+      _fetchProducts(),
+      _fetchCategoriesNonBlocking(),
+      _fetchCategoryFiltersNonBlocking(_activeCategoryId),
+    ]);
+  }
+
+  Future<void> _fetchCategoriesNonBlocking() async {
+    try {
+      final cats = await _repo.getCategories();
+      if (!mounted) return;
+      setState(() {
+        _categories = cats;
+        if (_categoryTitle.isEmpty && _activeCategoryId != 'all') {
+          final match = cats.firstWhere(
+            (c) =>
+                c['id'] == _activeCategoryId || c['slug'] == _activeCategoryId,
+            orElse: () => <String, dynamic>{},
+          );
+          if (match.isNotEmpty && match['name'] != null) {
+            _categoryTitle = match['name'].toString();
+          }
+        }
+      });
+    } catch (_) {
+      // Categories switcher is optional if /categories is not reachable.
+    }
+  }
+
+  Future<void> _fetchCategoryFiltersNonBlocking(String categoryId) async {
+    if (categoryId.isEmpty || categoryId == 'all') {
+      if (mounted) {
+        setState(() => _backendFilterOptions = {});
+      }
+      return;
+    }
+
+    try {
+      final raw = await _repo.getCategoryFilters(categoryId);
+      if (!mounted) return;
+      final parsed = <String, List<String>>{};
+      for (final item in raw) {
+        final key = (item['key'] ?? item['spec_key'])?.toString().trim() ?? '';
+        if (key.isEmpty) continue;
+        final values = <String>{};
+        if (item['values'] is List) {
+          for (final v in (item['values'] as List)) {
+            final s = v.toString().trim();
+            if (s.isNotEmpty && s.toUpperCase() != 'N/A') values.add(s);
+          }
+        } else if (item['spec_value'] != null) {
+          final s = item['spec_value'].toString().trim();
+          if (s.isNotEmpty && s.toUpperCase() != 'N/A') values.add(s);
+        }
+        if (values.isNotEmpty) {
+          parsed[key] = values.toList()..sort();
+        }
+      }
+      setState(() {
+        _backendFilterOptions = parsed;
+      });
+    } catch (_) {
+      // Fall back cleanly to attributes present on fetched products.
+    }
+  }
 
   Future<void> _fetchProducts() async {
     if (!mounted) return;
@@ -70,19 +161,26 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
     });
 
     try {
-      final prods = await _repo.getProducts(categoryId: widget.categoryId);
+      final prods = await _repo.getProducts(
+        categoryId: _activeCategoryId,
+        pageSize: 100,
+      );
 
       String title = _categoryTitle;
+      if (_activeCategoryId == 'all' && title.isEmpty) {
+        title = 'All Products';
+      }
       if (title.isEmpty && prods.isNotEmpty) {
         title = prods.first.categoryName;
       }
       if (title.isEmpty) {
         try {
-          final cats = await _repo.getCategories();
+          final cats = _categories.isNotEmpty
+              ? _categories
+              : await _repo.getCategories();
           final match = cats.firstWhere(
             (c) =>
-                c['id'] == widget.categoryId ||
-                c['slug'] == widget.categoryId,
+                c['id'] == _activeCategoryId || c['slug'] == _activeCategoryId,
             orElse: () => <String, dynamic>{},
           );
           if (match.isNotEmpty && match['name'] != null) {
@@ -103,10 +201,121 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString();
+        _errorMessage = CamsoFeedback.sanitizeError(e);
         _isLoading = false;
       });
     }
+  }
+
+  Future<void> _selectCategory(String categoryId, String title) async {
+    if (categoryId == _activeCategoryId) return;
+    setState(() {
+      _activeCategoryId = categoryId;
+      _categoryTitle = title;
+      _selectedAttributes.clear();
+    });
+    await Future.wait([
+      _fetchProducts(),
+      _fetchCategoryFiltersNonBlocking(categoryId),
+    ]);
+  }
+
+  Map<String, List<String>> _buildAvailableAttributeFilters() {
+    final map = <String, Set<String>>{};
+
+    void addValue(String key, String value) {
+      final trimmed = value.trim();
+      if (trimmed.isEmpty ||
+          trimmed.toUpperCase() == 'N/A' ||
+          trimmed == 'Standard') {
+        return;
+      }
+      map.putIfAbsent(key, () => <String>{}).add(trimmed);
+    }
+
+    _backendFilterOptions.forEach((key, values) {
+      for (final v in values) {
+        addValue(key, v);
+      }
+    });
+
+    for (final p in _products) {
+      if (p.isDiscontinued) continue;
+      addValue('Size', p.size);
+      addValue('Ply Rating', p.plyRating);
+      addValue('Tread Depth', p.treadDepth);
+      addValue('Load Index', p.loadIndex);
+
+      p.specifications.forEach((key, value) {
+        addValue(key, value);
+      });
+
+      for (final app in p.applications) {
+        addValue('Application', app);
+      }
+      for (final eq in p.compatibleEquipment) {
+        addValue('Compatible Equipment', eq);
+      }
+    }
+
+    // Only keep groups that actually have selectable options.
+    final result = <String, List<String>>{};
+    map.forEach((key, values) {
+      if (values.isNotEmpty) {
+        final sorted = values.toList()..sort();
+        result[key] = sorted;
+      }
+    });
+    return result;
+  }
+
+  bool _matchesAttributeFilters(Product p) {
+    if (_selectedAttributes.isEmpty) return true;
+
+    for (final entry in _selectedAttributes.entries) {
+      final key = entry.key;
+      final selectedValues = entry.value;
+      if (selectedValues.isEmpty) continue;
+
+      bool matched = false;
+      if (key == 'Application') {
+        matched = p.applications.any((a) => selectedValues.contains(a.trim()));
+      } else if (key == 'Compatible Equipment') {
+        matched = p.compatibleEquipment
+            .any((e) => selectedValues.contains(e.trim()));
+      } else if (key == 'Size') {
+        matched = selectedValues.contains(p.size.trim()) ||
+            selectedValues.contains(p.specifications['Size']?.trim());
+      } else if (key == 'Ply Rating') {
+        matched = selectedValues.contains(p.plyRating.trim()) ||
+            selectedValues.contains(p.specifications['Ply Rating']?.trim());
+      } else if (key == 'Tread Depth') {
+        matched = selectedValues.contains(p.treadDepth.trim()) ||
+            selectedValues.contains(p.specifications['Tread Depth']?.trim());
+      } else if (key == 'Load Index') {
+        matched = selectedValues.contains(p.loadIndex.trim()) ||
+            selectedValues.contains(p.specifications['Load Index']?.trim());
+      } else {
+        final specVal = p.specifications[key]?.trim();
+        matched = specVal != null && selectedValues.contains(specVal);
+      }
+
+      if (!matched) return false;
+    }
+
+    return true;
+  }
+
+  int get _activeAttributeCount =>
+      _selectedAttributes.values.fold<int>(0, (sum, set) => sum + set.length);
+
+  bool get _hasAnyFilter => selectedFilter != 0 || _activeAttributeCount > 0;
+
+  void _resetAllFilters() {
+    setState(() {
+      selectedFilter = 0;
+      _selectedAttributes.clear();
+    });
   }
 
   // ============================================================
@@ -116,7 +325,8 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
   @override
   Widget build(BuildContext context) {
     // Apply selected filter
-    List<Product> filtered = List<Product>.from(_products);
+    List<Product> filtered =
+        _products.where((p) => !p.isDiscontinued).toList();
 
     switch (filters[selectedFilter]) {
       case 'New':
@@ -128,23 +338,19 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
         break;
 
       case 'Tires':
-        filtered = filtered.where((p) {
-          final cat = p.category.toLowerCase();
-          return !cat.contains('track') && !cat.contains('excavator');
-        }).toList();
+        filtered = filtered.where((p) => p.isTireProduct).toList();
         break;
 
       case 'Tracks':
-        filtered = filtered.where((p) {
-          final cat = p.category.toLowerCase();
-          return cat.contains('track') || cat.contains('excavator');
-        }).toList();
+        filtered = filtered.where((p) => p.isTrackProduct).toList();
         break;
 
       case 'All':
       default:
         break;
     }
+
+    filtered = filtered.where(_matchesAttributeFilters).toList();
 
     // Apply sorting
     switch (selectedSort) {
@@ -167,6 +373,8 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
         break;
     }
 
+    final availableAttributes = _buildAvailableAttributeFilters();
+
     return Scaffold(
       backgroundColor: const Color(0xFFF2F4F8),
       body: SafeArea(
@@ -178,7 +386,7 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
             Container(
               width: double.infinity,
               color: const Color(0xFF203F99),
-              padding: const EdgeInsets.fromLTRB(22, 18, 20, 20),
+              padding: const EdgeInsets.fromLTRB(22, 18, 20, 14),
               child: Row(
                 children: [
                   // BACK BUTTON
@@ -209,7 +417,9 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          _categoryTitle.isNotEmpty ? _categoryTitle : 'Catalogue',
+                          _categoryTitle.isNotEmpty
+                              ? _categoryTitle
+                              : 'Catalogue',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.heading(24).copyWith(
@@ -236,12 +446,56 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
             ),
 
             // ========================================================
-            // FILTER CHIPS
+            // CATEGORY SWITCHER (Feature B)
+            // ========================================================
+            if (_categories.isNotEmpty)
+              Container(
+                width: double.infinity,
+                color: const Color(0xFF162B6E),
+                padding: const EdgeInsets.fromLTRB(22, 8, 12, 8),
+                child: SizedBox(
+                  height: 34,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const ClampingScrollPhysics(),
+                    children: [
+                      _categoryNavChip(
+                        id: 'all',
+                        name: 'All Categories',
+                        selected: _activeCategoryId == 'all',
+                        onTap: () => _selectCategory('all', 'All Products'),
+                      ),
+                      const SizedBox(width: 8),
+                      ..._categories.map((cat) {
+                        final id = cat['id']?.toString().isNotEmpty == true
+                            ? cat['id'].toString()
+                            : cat['slug']?.toString() ?? '';
+                        final slug = cat['slug']?.toString() ?? '';
+                        final name = cat['name']?.toString() ?? 'Category';
+                        final isSelected = _activeCategoryId == id ||
+                            (slug.isNotEmpty && _activeCategoryId == slug);
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: _categoryNavChip(
+                            id: id,
+                            name: name,
+                            selected: isSelected,
+                            onTap: () => _selectCategory(id, name),
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+              ),
+
+            // ========================================================
+            // QUICK FILTER CHIPS
             // ========================================================
             Container(
               width: double.infinity,
               color: const Color(0xFF203F99),
-              padding: const EdgeInsets.fromLTRB(22, 0, 12, 16),
+              padding: const EdgeInsets.fromLTRB(22, 6, 12, 16),
               child: SizedBox(
                 height: 40,
                 child: ListView.separated(
@@ -291,45 +545,101 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
             ),
 
             // ========================================================
-            // SORT + VIEW BAR
+            // SORT + FILTER + VIEW BAR
             // ========================================================
             Container(
               height: 60,
               width: double.infinity,
               color: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 22),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
               child: Row(
                 children: [
                   // SORT BUTTON
-                  GestureDetector(
-                    onTap: () {
-                      _showSortMenu(context);
-                    },
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.sort,
-                          size: 20,
-                          color: Color(0xFF333333),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Sort: $selectedSort',
-                          style: AppTypography.body(
-                            14,
-                            color: const Color(0xFF333333),
-                            weight: FontWeight.w500,
+                  Flexible(
+                    child: GestureDetector(
+                      onTap: () => _showSortMenu(context),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.sort,
+                            size: 20,
+                            color: Color(0xFF333333),
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                        const Icon(
-                          Icons.keyboard_arrow_down,
-                          size: 18,
-                          color: Color(0xFF333333),
-                        ),
-                      ],
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'Sort: $selectedSort',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.body(
+                                13,
+                                color: const Color(0xFF333333),
+                                weight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          const Icon(
+                            Icons.keyboard_arrow_down,
+                            size: 18,
+                            color: Color(0xFF333333),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+
+                  const SizedBox(width: 8),
+
+                  // ATTRIBUTE FILTERS BUTTON (Feature D)
+                  if (availableAttributes.isNotEmpty)
+                    InkWell(
+                      onTap: () => _showFilterSheet(context, availableAttributes),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _activeAttributeCount > 0
+                              ? AppColors.lightBlue
+                              : const Color(0xFFF2F4F8),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: _activeAttributeCount > 0
+                                ? AppColors.blue
+                                : Colors.transparent,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.tune,
+                              size: 16,
+                              color: _activeAttributeCount > 0
+                                  ? AppColors.blue
+                                  : const Color(0xFF333333),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              _activeAttributeCount > 0
+                                  ? 'Filters ($_activeAttributeCount)'
+                                  : 'Filters',
+                              style: AppTypography.body(
+                                12,
+                                color: _activeAttributeCount > 0
+                                    ? AppColors.blue
+                                    : const Color(0xFF333333),
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
 
                   const Spacer(),
 
@@ -337,12 +647,12 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
                   Text(
                     _isLoading ? '...' : '${filtered.length} results',
                     style: AppTypography.body(
-                      13,
+                      12,
                       color: const Color(0xFF9CA3AF),
                     ),
                   ),
 
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 10),
 
                   // GRID / LIST TOGGLE
                   GestureDetector(
@@ -370,6 +680,59 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
             ),
 
             // ========================================================
+            // ACTIVE ATTRIBUTE FILTER CHIPS
+            // ========================================================
+            if (_activeAttributeCount > 0)
+              Container(
+                width: double.infinity,
+                color: Colors.white,
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final entry in _selectedAttributes.entries)
+                        for (final val in entry.value)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: InputChip(
+                              label: Text('${entry.key}: $val'),
+                              labelStyle: AppTypography.body(
+                                11,
+                                color: AppColors.blue,
+                                weight: FontWeight.w600,
+                              ),
+                              backgroundColor: AppColors.lightBlue,
+                              deleteIconColor: AppColors.blue,
+                              side: const BorderSide(color: AppColors.blue),
+                              onDeleted: () {
+                                setState(() {
+                                  _selectedAttributes[entry.key]?.remove(val);
+                                  if (_selectedAttributes[entry.key]?.isEmpty ??
+                                      false) {
+                                    _selectedAttributes.remove(entry.key);
+                                  }
+                                });
+                              },
+                            ),
+                          ),
+                      TextButton(
+                        onPressed: _resetAllFilters,
+                        child: Text(
+                          'Clear all',
+                          style: AppTypography.body(
+                            12,
+                            color: AppColors.orange,
+                            weight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+            // ========================================================
             // PRODUCTS LIST / GRID / STATES
             // ========================================================
             Expanded(
@@ -388,6 +751,33 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
                             ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _categoryNavChip({
+    required String id,
+    required String name,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? Colors.white : Colors.white.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Text(
+          name,
+          style: AppTypography.body(
+            12,
+            color: selected ? AppColors.blue : Colors.white,
+            weight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
         ),
       ),
     );
@@ -530,7 +920,9 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'No items match the selected category or filter.\nTry clearing or changing your filters.',
+              _hasAnyFilter
+                  ? 'No items match the selected category or filters.\nTry clearing or changing your filters.'
+                  : 'There are currently no products available in this category.',
               textAlign: TextAlign.center,
               style: AppTypography.body(
                 13,
@@ -538,13 +930,9 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
               ),
             ),
             const SizedBox(height: 18),
-            if (selectedFilter != 0)
+            if (_hasAnyFilter)
               OutlinedButton(
-                onPressed: () {
-                  setState(() {
-                    selectedFilter = 0;
-                  });
-                },
+                onPressed: _resetAllFilters,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: const Color(0xFF203F99),
                   side: const BorderSide(color: Color(0xFF203F99)),
@@ -574,12 +962,13 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
         crossAxisCount: 2,
         crossAxisSpacing: 14,
         mainAxisSpacing: 16,
-        childAspectRatio: 0.72,
+        mainAxisExtent: 232,
       ),
       itemCount: filtered.length,
       itemBuilder: (context, index) {
         return ProductCard(
           product: filtered[index],
+          expandWidth: true,
         );
       },
     );
@@ -601,6 +990,183 @@ class _ProductListingScreenState extends State<ProductListingScreen> {
         return ProductCard(
           product: filtered[index],
           compact: true,
+        );
+      },
+    );
+  }
+
+  // ================================================================
+  // ATTRIBUTE FILTER BOTTOM SHEET
+  // ================================================================
+
+  void _showFilterSheet(
+    BuildContext context,
+    Map<String, List<String>> availableAttributes,
+  ) {
+    final draft = <String, Set<String>>{
+      for (final entry in _selectedAttributes.entries)
+        entry.key: Set<String>.from(entry.value),
+    };
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final entries = availableAttributes.entries.toList();
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.65,
+              maxChildSize: 0.9,
+              minChildSize: 0.4,
+              builder: (_, scrollController) {
+                return SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              'Filter Products',
+                              style: AppTypography.heading(21).copyWith(
+                                color: AppColors.blue,
+                              ),
+                            ),
+                            const Spacer(),
+                            TextButton(
+                              onPressed: () {
+                                setSheetState(() {
+                                  draft.clear();
+                                });
+                              },
+                              child: Text(
+                                'Reset',
+                                style: AppTypography.body(
+                                  13,
+                                  color: AppColors.orange,
+                                  weight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Expanded(
+                          child: ListView.builder(
+                            controller: scrollController,
+                            itemCount: entries.length,
+                            itemBuilder: (_, idx) {
+                              final attr = entries[idx];
+                              final selectedSet =
+                                  draft[attr.key] ?? <String>{};
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      attr.key,
+                                      style: AppTypography.body(
+                                        13,
+                                        color: AppColors.text,
+                                        weight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: attr.value.map((val) {
+                                        final isSelected =
+                                            selectedSet.contains(val);
+                                        return FilterChip(
+                                          label: Text(val),
+                                          selected: isSelected,
+                                          onSelected: (checked) {
+                                            setSheetState(() {
+                                              final target = draft.putIfAbsent(
+                                                attr.key,
+                                                () => <String>{},
+                                              );
+                                              if (checked) {
+                                                target.add(val);
+                                              } else {
+                                                target.remove(val);
+                                                if (target.isEmpty) {
+                                                  draft.remove(attr.key);
+                                                }
+                                              }
+                                            });
+                                          },
+                                          selectedColor: AppColors.lightBlue,
+                                          backgroundColor: Colors.white,
+                                          checkmarkColor: AppColors.blue,
+                                          labelStyle: AppTypography.body(
+                                            12,
+                                            color: isSelected
+                                                ? AppColors.blue
+                                                : AppColors.body,
+                                            weight: isSelected
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                          ),
+                                          side: BorderSide(
+                                            color: isSelected
+                                                ? AppColors.blue
+                                                : AppColors.border,
+                                          ),
+                                        );
+                                      }).toList(),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 46,
+                          child: ElevatedButton(
+                            onPressed: () {
+                              setState(() {
+                                _selectedAttributes = draft;
+                              });
+                              Navigator.pop(sheetContext);
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.blue,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: Text(
+                              'Apply Filters',
+                              style: AppTypography.body(
+                                14,
+                                color: Colors.white,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            );
+          },
         );
       },
     );

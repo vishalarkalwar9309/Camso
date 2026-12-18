@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../data/mock_data.dart';
+import '../state/app_state.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
 import 'about_screen.dart';
@@ -11,105 +14,112 @@ class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
   @override
-  State<SettingsScreen> createState() =>
-      _SettingsScreenState();
+  State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState
-    extends State<SettingsScreen> {
-  // ================================================================
-  // NOTIFICATION SETTINGS
-  // ================================================================
+class _SettingsScreenState extends State<SettingsScreen> {
+  Future<void> _updateNotificationPref(
+    AppState state, {
+    bool? productUpdates,
+    bool? technicalBulletins,
+    bool? promotions,
+    bool? dealerAlerts,
+  }) async {
+    final ok = await state.updateNotificationPreference(
+      productUpdates: productUpdates,
+      technicalBulletins: technicalBulletins,
+      promotions: promotions,
+      dealerAlerts: dealerAlerts,
+    );
+    if (!mounted) return;
+    _showPrefFeedback(state, ok);
+  }
 
-  bool productUpdates = true;
-  bool technicalBulletins = true;
-  bool promotions = false;
-  bool dealerAlerts = true;
+  Future<void> _updatePrivacyPref(
+    AppState state, {
+    bool? usageAnalytics,
+    bool? crashReports,
+  }) async {
+    final ok = await state.updatePrivacyPreference(
+      usageAnalytics: usageAnalytics,
+      crashReports: crashReports,
+    );
+    if (!mounted) return;
+    _showPrefFeedback(state, ok);
+  }
 
-  // ================================================================
-  // PRIVACY SETTINGS
-  // ================================================================
-
-  bool usageAnalytics = true;
-  bool crashReports = true;
+  void _showPrefFeedback(AppState state, bool ok) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok ? state.tr('set_pref_saved') : state.tr('set_pref_save_failed'),
+        ),
+        backgroundColor: ok ? AppColors.blue : const Color(0xFFEF4444),
+        duration: const Duration(seconds: 1),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final currentLang = languages.firstWhere(
+      (l) => l['code'] == state.language,
+      orElse: () => languages.first,
+    );
+    final activeLanguageLabel =
+        currentLang['native'] ?? currentLang['name'] ?? 'English';
+
     return Scaffold(
       backgroundColor: AppColors.bg,
-
       appBar: AppBar(
         title: Text(
-          'SETTINGS',
-          style: AppTypography.heading(
-            24,
-          ),
+          state.tr('header_settings'),
+          style: AppTypography.heading(24),
         ),
       ),
-
       body: ListView(
         padding: const EdgeInsets.all(20),
-
         children: [
           // ==========================================================
           // NOTIFICATIONS
           // ==========================================================
-
-          _sectionLabel('NOTIFICATIONS'),
-
+          _sectionLabel(state.tr('set_notifications')),
           const SizedBox(height: 8),
-
           _settingsCard(
             children: [
               _toggleTile(
-                title: 'Product Updates',
-                subtitle:
-                    'New products and updates',
-                value: productUpdates,
-                onChanged: (value) {
-                  setState(() {
-                    productUpdates = value;
-                  });
-                },
+                title: state.tr('set_product_updates'),
+                subtitle: state.tr('set_product_updates_sub'),
+                value: state.prefProductUpdates,
+                onChanged: (value) =>
+                    _updateNotificationPref(state, productUpdates: value),
                 showBorder: true,
               ),
-
               _toggleTile(
-                title: 'Technical Bulletins',
-                subtitle:
-                    'Important safety notices',
-                value: technicalBulletins,
-                onChanged: (value) {
-                  setState(() {
-                    technicalBulletins = value;
-                  });
-                },
+                title: state.tr('set_technical_bulletins'),
+                subtitle: state.tr('set_technical_bulletins_sub'),
+                value: state.prefTechnicalBulletins,
+                onChanged: (value) =>
+                    _updateNotificationPref(state, technicalBulletins: value),
                 showBorder: true,
               ),
-
               _toggleTile(
-                title: 'Promotions',
-                subtitle:
-                    'Fleet programs and offers',
-                value: promotions,
-                onChanged: (value) {
-                  setState(() {
-                    promotions = value;
-                  });
-                },
+                title: state.tr('set_promotions'),
+                subtitle: state.tr('set_promotions_sub'),
+                value: state.prefPromotions,
+                onChanged: (value) =>
+                    _updateNotificationPref(state, promotions: value),
                 showBorder: true,
               ),
-
               _toggleTile(
-                title: 'Dealer Alerts',
-                subtitle:
-                    'Nearby dealer events',
-                value: dealerAlerts,
-                onChanged: (value) {
-                  setState(() {
-                    dealerAlerts = value;
-                  });
-                },
+                title: state.tr('set_dealer_alerts'),
+                subtitle: state.tr('set_dealer_alerts_sub'),
+                value: state.prefDealerAlerts,
+                onChanged: (value) =>
+                    _updateNotificationPref(state, dealerAlerts: value),
                 showBorder: false,
               ),
             ],
@@ -120,36 +130,24 @@ class _SettingsScreenState
           // ==========================================================
           // PRIVACY
           // ==========================================================
-
-          _sectionLabel('PRIVACY'),
-
+          _sectionLabel(state.tr('set_privacy')),
           const SizedBox(height: 8),
-
           _settingsCard(
             children: [
               _toggleTile(
-                title: 'Usage Analytics',
-                subtitle:
-                    'Help improve the app',
-                value: usageAnalytics,
-                onChanged: (value) {
-                  setState(() {
-                    usageAnalytics = value;
-                  });
-                },
+                title: state.tr('set_usage_analytics'),
+                subtitle: state.tr('set_usage_analytics_sub'),
+                value: state.prefUsageAnalytics,
+                onChanged: (value) =>
+                    _updatePrivacyPref(state, usageAnalytics: value),
                 showBorder: true,
               ),
-
               _toggleTile(
-                title: 'Crash Reports',
-                subtitle:
-                    'Send crash data automatically',
-                value: crashReports,
-                onChanged: (value) {
-                  setState(() {
-                    crashReports = value;
-                  });
-                },
+                title: state.tr('set_crash_reports'),
+                subtitle: state.tr('set_crash_reports_sub'),
+                value: state.prefCrashReports,
+                onChanged: (value) =>
+                    _updatePrivacyPref(state, crashReports: value),
                 showBorder: false,
               ),
             ],
@@ -160,69 +158,51 @@ class _SettingsScreenState
           // ==========================================================
           // APPLICATION
           // ==========================================================
-
-          _sectionLabel('APPLICATION'),
-
+          _sectionLabel(state.tr('set_application')),
           const SizedBox(height: 8),
-
           _settingsCard(
             children: [
               _navigationTile(
                 context,
-                title: 'Language',
-                value: 'English',
+                title: state.tr('prof_language'),
+                value: activeLanguageLabel,
                 onTap: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const LanguageScreen(),
-                    ),
+                    MaterialPageRoute(builder: (_) => const LanguageScreen()),
                   );
                 },
                 showBorder: true,
               ),
-
               _navigationTile(
                 context,
-                title: 'About CAMSO',
+                title: state.tr('prof_about'),
                 onTap: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const AboutScreen(),
-                    ),
+                    MaterialPageRoute(builder: (_) => const AboutScreen()),
                   );
                 },
                 showBorder: true,
               ),
-
               _navigationTile(
                 context,
-                title: 'Terms of Use',
+                title: state.tr('set_terms'),
                 onTap: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const LegalScreen(),
-                    ),
+                    MaterialPageRoute(builder: (_) => const LegalScreen()),
                   );
                 },
                 showBorder: true,
               ),
-
               _navigationTile(
                 context,
-                title: 'Privacy Policy',
+                title: state.tr('set_privacy_policy'),
                 onTap: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const LegalScreen(),
-                    ),
+                    MaterialPageRoute(builder: (_) => const LegalScreen()),
                   );
                 },
                 showBorder: false,
@@ -235,17 +215,14 @@ class _SettingsScreenState
           // ==========================================================
           // DIAGNOSTICS & SYSTEM STATUS
           // ==========================================================
-
-          _sectionLabel('SYSTEM & CONNECTION STATUS'),
-
+          _sectionLabel(state.tr('set_system_status')),
           const SizedBox(height: 8),
-
           _settingsCard(
             children: [
               _navigationTile(
                 context,
-                title: 'No Internet / Offline Screen',
-                value: 'Preview',
+                title: state.tr('set_offline_preview'),
+                value: state.tr('set_preview'),
                 onTap: () {
                   Navigator.push(
                     context,
@@ -258,8 +235,8 @@ class _SettingsScreenState
               ),
               _navigationTile(
                 context,
-                title: 'Server Error Screen (503)',
-                value: 'Preview',
+                title: state.tr('set_server_error_preview'),
+                value: state.tr('set_preview'),
                 onTap: () {
                   Navigator.push(
                     context,
@@ -272,14 +249,12 @@ class _SettingsScreenState
               ),
               _navigationTile(
                 context,
-                title: 'General Error Screen',
-                value: 'Preview',
+                title: state.tr('set_general_error_preview'),
+                value: state.tr('set_preview'),
                 onTap: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) => const ErrorScreen(),
-                    ),
+                    MaterialPageRoute(builder: (_) => const ErrorScreen()),
                   );
                 },
                 showBorder: false,
@@ -292,57 +267,34 @@ class _SettingsScreenState
           // ==========================================================
           // VERSION / APP INFO
           // ==========================================================
-
           Container(
             width: double.infinity,
-
             padding: const EdgeInsets.all(20),
-
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius:
-                  BorderRadius.circular(18),
-              border: Border.all(
-                color: AppColors.border,
-              ),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.border),
             ),
-
             child: Column(
               children: [
                 Text(
                   'CAMSO by CEAT',
-
                   style: AppTypography.body(
                     14,
                     color: AppColors.blue,
                     weight: FontWeight.w600,
-                  ).copyWith(
-                    letterSpacing: 1.2,
-                  ),
+                  ).copyWith(letterSpacing: 1.2),
                 ),
-
                 const SizedBox(height: 6),
-
                 Text(
                   'Version 1.0.0 (Build 100)',
-
-                  style: AppTypography.body(
-                    11,
-                    color: AppColors.muted,
-                  ),
+                  style: AppTypography.body(11, color: AppColors.muted),
                 ),
-
                 const SizedBox(height: 3),
-
                 Text(
                   '© 2024 CEAT Limited. All rights reserved.',
-
                   textAlign: TextAlign.center,
-
-                  style: AppTypography.body(
-                    11,
-                    color: AppColors.muted,
-                  ),
+                  style: AppTypography.body(11, color: AppColors.muted),
                 ),
               ],
             ),
@@ -354,60 +306,32 @@ class _SettingsScreenState
     );
   }
 
-  // ================================================================
-  // SECTION LABEL
-  // ================================================================
-
   Widget _sectionLabel(String title) {
     return Padding(
-      padding: const EdgeInsets.only(
-        left: 4,
-      ),
-
+      padding: const EdgeInsets.only(left: 4),
       child: Text(
         title,
-
         style: AppTypography.body(
           11,
           color: AppColors.muted,
           weight: FontWeight.w700,
-        ).copyWith(
-          letterSpacing: 1.2,
-        ),
+        ).copyWith(letterSpacing: 1.2),
       ),
     );
   }
 
-  // ================================================================
-  // SETTINGS CARD
-  // ================================================================
-
-  Widget _settingsCard({
-    required List<Widget> children,
-  }) {
+  Widget _settingsCard({required List<Widget> children}) {
     return Container(
       width: double.infinity,
-
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius:
-            BorderRadius.circular(18),
-        border: Border.all(
-          color: AppColors.border,
-        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.border),
       ),
-
       clipBehavior: Clip.antiAlias,
-
-      child: Column(
-        children: children,
-      ),
+      child: Column(children: children),
     );
   }
-
-  // ================================================================
-  // TOGGLE TILE
-  // ================================================================
 
   Widget _toggleTile({
     required String title,
@@ -417,115 +341,61 @@ class _SettingsScreenState
     required bool showBorder,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 20,
-        vertical: 16,
-      ),
-
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
         border: showBorder
-            ? const Border(
-                bottom: BorderSide(
-                  color: Color(0xFFF2F4F8),
-                ),
-              )
+            ? const Border(bottom: BorderSide(color: Color(0xFFF2F4F8)))
             : null,
       ),
-
       child: Row(
         children: [
-          // ----------------------------------------------------------
-          // TEXT
-          // ----------------------------------------------------------
-
           Expanded(
             child: Column(
-              crossAxisAlignment:
-                  CrossAxisAlignment.start,
-
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   title,
-
                   style: AppTypography.body(
                     13,
-                    color:
-                        const Color(0xFF333333),
+                    color: const Color(0xFF333333),
                     weight: FontWeight.w500,
                   ),
                 ),
-
                 const SizedBox(height: 3),
-
                 Text(
                   subtitle,
-
-                  style: AppTypography.body(
-                    11,
-                    color: AppColors.muted,
-                  ),
+                  style: AppTypography.body(11, color: AppColors.muted),
                 ),
               ],
             ),
           ),
-
           const SizedBox(width: 12),
-
-          // ----------------------------------------------------------
-          // TOGGLE
-          // ----------------------------------------------------------
-
           GestureDetector(
-            onTap: () {
-              onChanged(!value);
-            },
-
+            onTap: () => onChanged(!value),
             child: AnimatedContainer(
-              duration:
-                  const Duration(
-                milliseconds: 180,
-              ),
-
+              duration: const Duration(milliseconds: 180),
               width: 48,
               height: 24,
-
-              padding:
-                  const EdgeInsets.all(2),
-
+              padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
-                color: value
-                    ? AppColors.blue
-                    : AppColors.border,
-
-                borderRadius:
-                    BorderRadius.circular(20),
+                color: value ? AppColors.blue : AppColors.border,
+                borderRadius: BorderRadius.circular(20),
               ),
-
               child: AnimatedAlign(
-                duration:
-                    const Duration(
-                  milliseconds: 180,
-                ),
-
-                alignment: value
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
-
+                duration: const Duration(milliseconds: 180),
+                alignment:
+                    value ? Alignment.centerRight : Alignment.centerLeft,
                 child: Container(
                   width: 20,
                   height: 20,
-
-                  decoration:
-                      const BoxDecoration(
+                  decoration: const BoxDecoration(
                     color: Colors.white,
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color:
-                            Color(0x22000000),
+                        color: Color(0x22000000),
                         blurRadius: 3,
-                        offset:
-                            Offset(0, 1),
+                        offset: Offset(0, 1),
                       ),
                     ],
                   ),
@@ -538,10 +408,6 @@ class _SettingsScreenState
     );
   }
 
-  // ================================================================
-  // NAVIGATION TILE
-  // ================================================================
-
   Widget _navigationTile(
     BuildContext context, {
     required String title,
@@ -551,76 +417,34 @@ class _SettingsScreenState
   }) {
     return Material(
       color: Colors.transparent,
-
       child: InkWell(
         onTap: onTap,
-
         child: Container(
-          padding:
-              const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 16,
-          ),
-
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
           decoration: BoxDecoration(
             border: showBorder
-                ? const Border(
-                    bottom: BorderSide(
-                      color:
-                          Color(0xFFF2F4F8),
-                    ),
-                  )
+                ? const Border(bottom: BorderSide(color: Color(0xFFF2F4F8)))
                 : null,
           ),
-
           child: Row(
             children: [
-              // ------------------------------------------------------
-              // TITLE
-              // ------------------------------------------------------
-
               Expanded(
                 child: Text(
                   title,
-
-                  style:
-                      AppTypography.body(
+                  style: AppTypography.body(
                     13,
-                    color:
-                        const Color(
-                      0xFF333333,
-                    ),
+                    color: const Color(0xFF333333),
                   ),
                 ),
               ),
-
-              // ------------------------------------------------------
-              // VALUE
-              // ------------------------------------------------------
-
               if (value != null)
                 Padding(
-                  padding:
-                      const EdgeInsets.only(
-                    right: 8,
-                  ),
-
+                  padding: const EdgeInsets.only(right: 8),
                   child: Text(
                     value,
-
-                    style:
-                        AppTypography.body(
-                      11,
-                      color:
-                          AppColors.muted,
-                    ),
+                    style: AppTypography.body(11, color: AppColors.muted),
                   ),
                 ),
-
-              // ------------------------------------------------------
-              // ARROW
-              // ------------------------------------------------------
-
               const Icon(
                 Icons.chevron_right,
                 size: 18,

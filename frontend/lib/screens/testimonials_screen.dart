@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/auth/bookmark_guard.dart';
+import '../core/utils/ui_feedback.dart';
 import '../models/testimonial.dart';
 import '../state/app_state.dart';
 import '../theme/colors.dart';
@@ -60,7 +61,7 @@ class _TestimonialsScreenState
     } catch (e) {
       if (mounted) {
         setState(() {
-          errorMessage = e.toString();
+          errorMessage = CamsoFeedback.sanitizeError(e);
           isLoading = false;
         });
       }

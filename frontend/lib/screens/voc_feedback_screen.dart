@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/utils/ui_feedback.dart';
+import '../repositories/content_repository.dart';
 import '../state/app_state.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
@@ -8,7 +10,9 @@ import 'feedback_success_screen.dart';
 import 'login_screen.dart';
 
 class VOCFeedbackScreen extends StatefulWidget {
-  const VOCFeedbackScreen({super.key});
+  final ContentRepository? contentRepository;
+
+  const VOCFeedbackScreen({super.key, this.contentRepository});
 
   @override
   State<VOCFeedbackScreen> createState() =>
@@ -20,6 +24,7 @@ class _VOCFeedbackScreenState
   String category = '';
   int rating = 0;
   String message = '';
+  String? selectedProductId;
   String error = '';
   bool isSubmitting = false;
 
@@ -27,12 +32,9 @@ class _VOCFeedbackScreenState
       TextEditingController();
 
   final List<String> categories = [
-    'Product Quality',
-    'Service',
-    'Pricing',
-    'Delivery',
-    'Technical Support',
-    'Other',
+    'Product Feedback',
+    'Service Feedback',
+    'Pricing Feedback',
   ];
 
   final List<String> ratingLabels = [
@@ -106,10 +108,12 @@ class _VOCFeedbackScreenState
     }
 
     try {
-      await appState.contentRepository.submitFeedback(
+      final repo = widget.contentRepository ?? appState.contentRepository;
+      await repo.submitFeedback(
         bucket: bucket,
         rating: rating,
         comment: message.trim(),
+        productId: bucket == 'PRODUCT' ? selectedProductId : null,
       );
 
       if (mounted) {
@@ -124,11 +128,20 @@ class _VOCFeedbackScreenState
           ),
         );
       }
+    } on ContentException catch (e) {
+      if (mounted) {
+        setState(() {
+          isSubmitting = false;
+          error = (e.statusCode == 404 || e.statusCode == 501)
+              ? 'Feedback submission service is currently unavailable. Your feedback has been preserved above.'
+              : e.message;
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
           isSubmitting = false;
-          error = e.toString();
+          error = CamsoFeedback.sanitizeError(e);
         });
       }
     }
@@ -381,8 +394,38 @@ class _VOCFeedbackScreenState
                     ),
 
                     const SizedBox(
-                      height: 26,
+                      height: 20,
                     ),
+
+                    if (category == 'Product Feedback' &&
+                        appState.productItems.isNotEmpty) ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedProductId,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'Select Product (Optional)',
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: AppColors.border),
+                          ),
+                        ),
+                        items: appState.productItems
+                            .map(
+                              (p) => DropdownMenuItem<String>(
+                                value: p.id,
+                                child: Text(
+                                  p.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) => setState(() => selectedProductId = v),
+                      ),
+                      const SizedBox(height: 20),
+                    ],
 
                     // ==================================================
                     // RATING
@@ -676,6 +719,15 @@ class _VOCFeedbackScreenState
                     // ==================================================
                     // SUBMIT
                     // ==================================================
+
+                    if (isSubmitting) ...[
+                      const LinearProgressIndicator(
+                        minHeight: 4,
+                        color: AppColors.orange,
+                        backgroundColor: AppColors.lightBlue,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
 
                     SizedBox(
                       width: double.infinity,

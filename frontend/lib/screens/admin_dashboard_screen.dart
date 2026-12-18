@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../components/portal_summary_widgets.dart';
 import '../data/mock_data.dart';
 import '../models/app_role.dart';
 import '../state/app_state.dart';
@@ -37,6 +38,13 @@ class AdminDashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
+    if (state.isRoleLoading) {
+      return Scaffold(
+        backgroundColor: AppColors.bg,
+        appBar: AppBar(title: const Text('Admin Dashboard')),
+        body: const PortalRoleLoadingView(),
+      );
+    }
     if (!state.loggedIn || state.role != AppRole.admin) {
       return Scaffold(
         appBar: AppBar(title: const Text('Admin Dashboard')),
