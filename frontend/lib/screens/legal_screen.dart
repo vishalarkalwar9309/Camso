@@ -5,19 +5,25 @@ import '../theme/colors.dart';
 import '../theme/typography.dart';
 
 class LegalScreen extends StatefulWidget {
-  const LegalScreen({super.key});
+  final String initialSection;
+
+  const LegalScreen({
+    super.key,
+    this.initialSection = 'terms',
+  });
 
   @override
   State<LegalScreen> createState() => _LegalScreenState();
 }
 
 class _LegalScreenState extends State<LegalScreen> {
-  String? openSection = 'terms';
+  String? openSection;
   String? _backendCopyright;
 
   @override
   void initState() {
     super.initState();
+    openSection = widget.initialSection;
     WidgetsBinding.instance.addPostFrameCallback((_) => _fetchLegalContent());
   }
 

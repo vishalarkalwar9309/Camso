@@ -20,6 +20,7 @@ class _SplashScreenState
 
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
+  Timer? _navigationTimer;
 
   @override
   void initState() {
@@ -48,7 +49,7 @@ class _SplashScreenState
     // NAVIGATE TO ONBOARDING
     // ==============================================================
 
-    Timer(
+    _navigationTimer = Timer(
       const Duration(milliseconds: 2600),
       () {
         if (!mounted) return;
@@ -66,6 +67,7 @@ class _SplashScreenState
 
   @override
   void dispose() {
+    _navigationTimer?.cancel();
     _pulseController.dispose();
     super.dispose();
   }

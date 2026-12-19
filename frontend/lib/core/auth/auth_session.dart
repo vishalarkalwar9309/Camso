@@ -33,15 +33,19 @@ class AuthSession {
   });
 
   /// Factory for a local or backend guest session (/auth/guest).
-  factory AuthSession.guest({String? deviceId}) {
+  factory AuthSession.guest({String? deviceId, String? accessToken}) {
     final id = deviceId ?? 'guest-client-${DateTime.now().millisecondsSinceEpoch}';
+    final resolvedToken =
+        (accessToken != null && accessToken.trim().isNotEmpty)
+            ? accessToken.trim()
+            : 'mock_guest_token_$id';
     return AuthSession(
       userId: id,
       email: null,
       displayName: 'Guest User',
       role: AppRole.guest,
       organizationName: null,
-      accessToken: 'mock_guest_token_$id',
+      accessToken: resolvedToken,
       refreshToken: null,
       isGuest: true,
     );

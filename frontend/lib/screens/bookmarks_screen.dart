@@ -58,9 +58,7 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
         deviceId: deviceId,
       );
       if (!mounted) return;
-      for (final p in items) {
-        state.bookmarks.add(p.id);
-      }
+      state.addBookmarkIds(items.map((p) => p.id));
       setState(() {
         _liveBookmarkedProducts = items;
         _isLoading = false;
@@ -143,13 +141,18 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
     final filteredProducts = productFilter == 'all'
         ? bookmarkedProducts
         : bookmarkedProducts.where((p) {
-            return p.category == productFilter ||
-                p.categoryName.toLowerCase().contains(productFilter);
+            return p.category.toLowerCase() == productFilter.toLowerCase() ||
+                p.categoryName
+                    .toLowerCase()
+                    .contains(productFilter.toLowerCase());
           }).toList();
 
     final filteredDocs = documentFilter == 'all'
         ? bookmarkedDocs
-        : bookmarkedDocs.where((d) => d.category == documentFilter).toList();
+        : bookmarkedDocs
+            .where((d) =>
+                d.category.toLowerCase() == documentFilter.toLowerCase())
+            .toList();
 
     final filteredStories = storyFilter == 'all'
         ? bookmarkedStories

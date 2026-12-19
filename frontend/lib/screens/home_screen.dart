@@ -88,15 +88,23 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     try {
-      final repo = context.read<AppState>().productRepository;
-      final results = await Future.wait([
-        repo.getCategories(),
-        repo.getProducts(pageSize: 50),
-      ]);
+      final appState = context.read<AppState>();
+      final List<Map<String, dynamic>> cats;
+      final List<Product> prods;
+      if (appState.liveCategoriesLoaded && appState.liveProductsLoaded) {
+        cats = appState.categoryItems;
+        prods = appState.productItems;
+      } else {
+        final repo = appState.productRepository;
+        final results = await Future.wait([
+          repo.getCategories(),
+          repo.getProducts(pageSize: 100),
+        ]);
+        cats = results[0] as List<Map<String, dynamic>>;
+        prods = results[1] as List<Product>;
+      }
 
       if (!mounted) return;
-      final cats = results[0] as List<Map<String, dynamic>>;
-      final prods = results[1] as List<Product>;
       final feat = prods.where((p) => p.isFeatured).toList();
 
       setState(() {

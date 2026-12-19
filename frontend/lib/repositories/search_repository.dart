@@ -291,6 +291,7 @@ class SearchRepository {
   Future<SearchDiscoveryOptions> getDiscoveryOptions({
     List<Product>? knownProducts,
     List<Map<String, dynamic>>? knownCategories,
+    bool skipCatalogueFetch = false,
   }) async {
     final categories = <Map<String, dynamic>>[];
     final productsList = <Product>[];
@@ -336,7 +337,7 @@ class SearchRepository {
     } catch (_) {}
 
     // 2. Fetch live categories if not already populated.
-    if (categories.isEmpty) {
+    if (categories.isEmpty && !skipCatalogueFetch) {
       try {
         final catRes = await _apiClient.get(
           '/categories',
@@ -354,27 +355,29 @@ class SearchRepository {
     }
 
     // 3. Fetch live products to derive attribute options strictly from real records.
-    try {
-      final prodRes = await _apiClient.get(
-        '/products',
-        queryParams: const {'page': '1', 'pageSize': '100'},
-        timeout: const Duration(seconds: 6),
-      );
-      if (prodRes.isSuccess && prodRes.data != null) {
-        final rawList = prodRes.data is List
-            ? prodRes.data as List
-            : (prodRes.data is Map && prodRes.data['items'] is List)
-                ? prodRes.data['items'] as List
-                : null;
-        if (rawList != null) {
-          productsList.addAll(
-            rawList.whereType<Map>().map(
-                  (m) => Product.fromJson(Map<String, dynamic>.from(m)),
-                ),
-          );
+    if (!skipCatalogueFetch) {
+      try {
+        final prodRes = await _apiClient.get(
+          '/products',
+          queryParams: const {'page': '1', 'pageSize': '100'},
+          timeout: const Duration(seconds: 6),
+        );
+        if (prodRes.isSuccess && prodRes.data != null) {
+          final rawList = prodRes.data is List
+              ? prodRes.data as List
+              : (prodRes.data is Map && prodRes.data['items'] is List)
+                  ? prodRes.data['items'] as List
+                  : null;
+          if (rawList != null) {
+            productsList.addAll(
+              rawList.whereType<Map>().map(
+                    (m) => Product.fromJson(Map<String, dynamic>.from(m)),
+                  ),
+            );
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
     if (productsList.isEmpty && knownProducts != null && knownProducts.isNotEmpty) {
       productsList.addAll(knownProducts);
     }

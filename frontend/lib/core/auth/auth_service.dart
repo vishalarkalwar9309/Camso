@@ -231,7 +231,10 @@ class AuthService {
     } catch (_) {}
 
     ApiClient().setAuthToken(guestToken);
-    final session = AuthSession.guest(deviceId: deviceId);
+    final session = AuthSession.guest(
+      deviceId: deviceId,
+      accessToken: guestToken,
+    );
     await saveSession(session);
     return session;
   }

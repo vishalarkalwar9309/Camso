@@ -92,12 +92,18 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _loadMetadata() async {
     final appState = context.read<AppState>();
     try {
+      if (!appState.isInitialized && appState.initFuture != null) {
+        await appState.initFuture;
+      }
+      if (!mounted) return;
       final results = await Future.wait([
         _searchRepository.getPopularSearchesWithMeta(),
         _searchRepository.getRecentSearches(),
         _searchRepository.getDiscoveryOptions(
           knownProducts: appState.productItems,
           knownCategories: appState.categoryItems,
+          skipCatalogueFetch:
+              appState.liveCategoriesLoaded && appState.liveProductsLoaded,
         ),
       ]);
 

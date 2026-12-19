@@ -474,15 +474,19 @@ class _ProductUpdatesScreenState extends State<ProductUpdatesScreen> {
   // ================================================================
 
   Color _tagColor(String color) {
-    final hex = color.replaceAll('#', '');
+    final normalized = color
+        .trim()
+        .replaceFirst(RegExp(r'^0x', caseSensitive: false), '')
+        .replaceAll('#', '');
 
     try {
-      return Color(
-        int.parse(
-          'FF$hex',
-          radix: 16,
-        ),
-      );
+      if (normalized.length == 6) {
+        return Color(int.parse('FF$normalized', radix: 16));
+      }
+      if (normalized.length == 8) {
+        return Color(int.parse(normalized, radix: 16));
+      }
+      return AppColors.blue;
     } catch (_) {
       return AppColors.blue;
     }

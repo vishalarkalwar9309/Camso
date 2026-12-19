@@ -42,7 +42,7 @@ class AppState extends ChangeNotifier {
     this.documentDownloadService.addListener(_onDownloadServiceChanged);
     if (autoInit) {
       _initialized = initialInitialized ?? false;
-      _init();
+      _initFuture = _init();
     } else {
       _initialized = initialInitialized ?? true;
     }
@@ -90,8 +90,12 @@ class AppState extends ChangeNotifier {
   int tab = 0;
   String language = 'en';
   bool _initialized = false;
+  Future<void>? _initFuture;
   bool get isInitialized => _initialized;
+  Future<void>? get initFuture => _initFuture;
   bool get isRoleLoading => !_initialized;
+  bool liveProductsLoaded = false;
+  bool liveCategoriesLoaded = false;
 
   bool prefProductUpdates = true;
   bool prefTechnicalBulletins = true;
@@ -206,6 +210,7 @@ class AppState extends ChangeNotifier {
       final prods = await productRepository.getProducts(pageSize: 100);
       if (prods.isNotEmpty) {
         productItems = prods;
+        liveProductsLoaded = true;
       }
     } catch (_) {}
 
@@ -213,6 +218,7 @@ class AppState extends ChangeNotifier {
       final cats = await productRepository.getCategories();
       if (cats.isNotEmpty) {
         categoryItems = cats;
+        liveCategoriesLoaded = true;
       }
     } catch (_) {}
 
@@ -786,17 +792,35 @@ class AppState extends ChangeNotifier {
     } else {
       bookmarks.add(id);
     }
+    final token = _session?.accessToken;
+    final isDemo = token?.startsWith('demo_mode_') == true;
     if (!loggedIn) {
       bookmarkRepository.saveLocalGuestBookmarks(bookmarks);
-      final token = _session?.accessToken;
       if (token != null && !token.startsWith('mock_guest_token_')) {
-        bookmarkRepository.toggleBookmark(id, deviceId: _session?.userId);
+        unawaited(
+          bookmarkRepository
+              .toggleBookmark(id, deviceId: _session?.userId)
+              .then<void>((_) {}, onError: (_) {}),
+        );
       }
-    } else {
-      bookmarkRepository.toggleBookmark(id);
+    } else if (!isDemo) {
+      unawaited(
+        bookmarkRepository
+            .toggleBookmark(id)
+            .then<void>((_) {}, onError: (_) {}),
+      );
     }
     notifyListeners();
     return true;
+  }
+
+  /// Merge multiple bookmark IDs and notify listeners if any new IDs were added.
+  void addBookmarkIds(Iterable<String> ids) {
+    final before = bookmarks.length;
+    bookmarks.addAll(ids);
+    if (bookmarks.length != before) {
+      notifyListeners();
+    }
   }
 
   bool isBookmarked(String id) => bookmarks.contains(id);

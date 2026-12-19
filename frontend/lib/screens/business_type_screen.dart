@@ -369,7 +369,9 @@ class _BusinessTypeScreenState
                           ),
                         );
                       } catch (e) {
-                        setDialogState(() => isSubmitting = false);
+                        if (dialogCtx.mounted) {
+                          setDialogState(() => isSubmitting = false);
+                        }
                         if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
@@ -397,7 +399,15 @@ class _BusinessTypeScreenState
           ],
         ),
       ),
-    );
+    ).whenComplete(() {
+      nameController.dispose();
+      addressController.dispose();
+      cityController.dispose();
+      countryController.dispose();
+      userNameController.dispose();
+      emailController.dispose();
+      passwordController.dispose();
+    });
   }
 
   // ============================================================

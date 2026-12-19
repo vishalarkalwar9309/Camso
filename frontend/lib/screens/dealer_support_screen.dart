@@ -243,11 +243,19 @@ class _DealerSupportScreenState extends State<DealerSupportScreen> {
           final latVal = double.tryParse(item['geo_lat']?.toString() ?? '');
           final lngVal = double.tryParse(item['geo_lng']?.toString() ?? '');
           final distVal = double.tryParse(item['distance']?.toString() ?? '');
+          final addressParts = [
+            item['address']?.toString().trim() ?? '',
+            item['city']?.toString().trim() ?? '',
+            [
+              item['state']?.toString().trim() ?? '',
+              item['country']?.toString().trim() ?? '',
+            ].where((s) => s.isNotEmpty).join(' '),
+          ].where((s) => s.isNotEmpty).join(', ');
           return (
             id: item['id']?.toString() ?? '',
             type: item['type']?.toString() ?? 'AUTHORIZED DEALER',
             name: item['name']?.toString() ?? '',
-            address: '${item['address'] ?? ''}, ${item['city'] ?? ''}, ${item['state'] ?? ''} ${item['country'] ?? ''}'.trim(),
+            address: addressParts,
             email: item['email']?.toString() ?? '',
             phone: item['phone']?.toString() ?? '',
             hours: 'Mon-Fri 08:00-18:00',
@@ -934,12 +942,6 @@ class _DealerSupportScreenState extends State<DealerSupportScreen> {
                             ),
                           );
                         }),
-                      ],
-                    ),
-                    const RichAttributionWidget(
-                      alignment: AttributionAlignment.bottomLeft,
-                      attributions: [
-                        TextSourceAttribution('OpenStreetMap contributors'),
                       ],
                     ),
                   ],

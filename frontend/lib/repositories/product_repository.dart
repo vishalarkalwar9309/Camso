@@ -37,11 +37,46 @@ class ProductRepository {
   ProductRepository({ApiClient? apiClient})
       : _apiClient = apiClient ?? ApiClient();
 
+  Future<List<Map<String, dynamic>>>? _categoriesInFlight;
+  final Map<String, Future<List<Product>>> _productsInFlight = {};
+
   /// Fetch all active products with optional category, search query, or spec filters.
   ///
   /// Throws [ProductException] on backend error or network failure.
   /// Never returns mock products as a silent fallback when the server fails.
   Future<List<Product>> getProducts({
+    String? categoryId,
+    String? query,
+    int page = 1,
+    int pageSize = 20,
+    String sort = 'newest',
+    Map<String, String>? specFilters,
+  }) {
+    final specKey = specFilters == null || specFilters.isEmpty
+        ? ''
+        : (specFilters.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))
+            .map((e) => '${e.key}=${e.value}')
+            .join('&');
+    final cacheKey =
+        '${categoryId ?? ''}|${query?.trim() ?? ''}|$page|$pageSize|$sort|$specKey';
+    final existing = _productsInFlight[cacheKey];
+    if (existing != null) return existing;
+
+    final future = _fetchProducts(
+      categoryId: categoryId,
+      query: query,
+      page: page,
+      pageSize: pageSize,
+      sort: sort,
+      specFilters: specFilters,
+    );
+    _productsInFlight[cacheKey] = future;
+    return future.whenComplete(() {
+      _productsInFlight.remove(cacheKey);
+    });
+  }
+
+  Future<List<Product>> _fetchProducts({
     String? categoryId,
     String? query,
     int page = 1,
@@ -126,7 +161,18 @@ class ProductRepository {
   /// Fetch all category tree items from the backend.
   ///
   /// Throws [ProductException] on backend error or network failure.
-  Future<List<Map<String, dynamic>>> getCategories() async {
+  Future<List<Map<String, dynamic>>> getCategories() {
+    final existing = _categoriesInFlight;
+    if (existing != null) return existing;
+
+    final future = _fetchCategories();
+    _categoriesInFlight = future;
+    return future.whenComplete(() {
+      _categoriesInFlight = null;
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchCategories() async {
     final res = await _apiClient.get(
       '/categories',
       timeout: const Duration(seconds: 10),
