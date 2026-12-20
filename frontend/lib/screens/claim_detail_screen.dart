@@ -150,7 +150,10 @@ class _ClaimDetailScreenState extends State<ClaimDetailScreen> {
     final outcome = await service.openDocument(
       doc,
       repository: state.documentRepository,
-      resolveUrlOverride: () async => att.fileUrl!.trim(),
+      resolveUrlOverride: () => _repo.resolveAttachmentDownloadUrl(
+        claimId: _claim.id,
+        attachment: att,
+      ),
     );
     if (!mounted || outcome.success) return;
     ScaffoldMessenger.of(context).showSnackBar(

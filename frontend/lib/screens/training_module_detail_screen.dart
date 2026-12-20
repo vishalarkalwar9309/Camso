@@ -263,7 +263,29 @@ class _TrainingModuleDetailScreenState
                               return _lessonCard(lesson, i);
                             }),
 
-                          if (_module.quiz != null) ...[
+                          if (_module.assessment != null) ...[
+                            const SizedBox(height: 16),
+                            _evaluationActionCard(
+                              title: _module.assessment!.title,
+                              subtitle:
+                                  '${_module.assessment!.questions.length} item(s)'
+                                  '${_module.assessment!.lastSubmission != null ? ' · ${_module.assessment!.lastSubmission!.status}' : ''}',
+                              badgeText: 'ASSESSMENT',
+                              accent: AppColors.blue,
+                              icon: Icons.assignment_turned_in_outlined,
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => TrainingAssessmentScreen(
+                                      assessment: _module.assessment!,
+                                      repository: _repo,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ] else if (_module.quiz != null) ...[
                             const SizedBox(height: 18),
                             _evaluationActionCard(
                               title: _module.quiz!.title,
@@ -279,30 +301,6 @@ class _TrainingModuleDetailScreenState
                                   MaterialPageRoute(
                                     builder: (_) => TrainingQuizScreen(
                                       quiz: _module.quiz!,
-                                      repository: _repo,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ],
-
-                          if (_module.assessment != null) ...[
-                            const SizedBox(height: 12),
-                            _evaluationActionCard(
-                              title: _module.assessment!.title,
-                              subtitle:
-                                  '${_module.assessment!.questions.length} item(s)'
-                                  '${_module.assessment!.lastSubmission != null ? ' · ${_module.assessment!.lastSubmission!.status}' : ''}',
-                              badgeText: 'ASSESSMENT',
-                              accent: AppColors.blue,
-                              icon: Icons.assignment_turned_in_outlined,
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => TrainingAssessmentScreen(
-                                      assessment: _module.assessment!,
                                       repository: _repo,
                                     ),
                                   ),

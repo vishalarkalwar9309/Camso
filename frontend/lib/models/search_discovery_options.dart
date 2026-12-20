@@ -61,11 +61,17 @@ class PopularSearchesData {
 /// Image search response wrapper isolating pending backend recognition integration.
 class ImageSearchResult {
   final List<Product> items;
+  final String? status;
+  final List<String> extractedTerms;
+  final bool manualSearchSuggested;
   final bool isIntegrationPending;
   final String? message;
 
   const ImageSearchResult({
     this.items = const [],
+    this.status,
+    this.extractedTerms = const [],
+    this.manualSearchSuggested = false,
     this.isIntegrationPending = false,
     this.message,
   });

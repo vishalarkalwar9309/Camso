@@ -321,6 +321,64 @@ class ContentRepository {
         statusCode: res.statusCode, isNetworkError: res.statusCode == 0);
   }
 
+  Future<List<Document>> getDealerDocuments({bool roleOnly = false}) async {
+    final res = await _apiClient.get(
+      '/business/dealer/documents',
+      queryParams: roleOnly ? const {'role_only': 'true'} : null,
+    );
+    if (res.isSuccess && res.data is List) {
+      return (res.data as List)
+          .whereType<Map>()
+          .map((item) => Document.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
+    }
+    throw ContentException(res.errorMessage ?? 'Failed to load dealer documents (${res.statusCode}).',
+        statusCode: res.statusCode, isNetworkError: res.statusCode == 0);
+  }
+
+  Future<List<Document>> getDistributorDocuments({bool roleOnly = false}) async {
+    final res = await _apiClient.get(
+      '/business/distributor/documents',
+      queryParams: roleOnly ? const {'role_only': 'true'} : null,
+    );
+    if (res.isSuccess && res.data is List) {
+      return (res.data as List)
+          .whereType<Map>()
+          .map((item) => Document.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
+    }
+    throw ContentException(res.errorMessage ?? 'Failed to load distributor documents (${res.statusCode}).',
+        statusCode: res.statusCode, isNetworkError: res.statusCode == 0);
+  }
+
+  Future<List<Map<String, dynamic>>> getDistributorNetwork() async {
+    final res = await _apiClient.get('/business/distributor/network');
+    if (res.isSuccess && res.data is List) {
+      return (res.data as List)
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    throw ContentException(res.errorMessage ?? 'Failed to load distributor network (${res.statusCode}).',
+        statusCode: res.statusCode, isNetworkError: res.statusCode == 0);
+  }
+
+  /// Fetch authenticated internal employee portal resources (`GET /api/v1/business/employee/portal`).
+  Future<Map<String, dynamic>> getEmployeePortal({String lang = 'en'}) async {
+    final res = await _apiClient.get(
+      '/business/employee/portal',
+      queryParams: {'lang': lang.trim().isNotEmpty ? lang.trim() : 'en'},
+    );
+    if (res.isSuccess && res.data is Map) {
+      return Map<String, dynamic>.from(res.data as Map);
+    }
+    throw ContentException(
+      res.errorMessage ?? 'Failed to access employee portal (${res.statusCode}).',
+      statusCode: res.statusCode,
+      isNetworkError: res.statusCode == 0 || res.statusCode == 408,
+    );
+  }
+
   // =========================================================================
   // Admin Analytics & Legal Content
   // =========================================================================

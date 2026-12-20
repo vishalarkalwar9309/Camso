@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/analytics/analytics_service.dart';
 import '../core/api/api_client.dart';
 import '../core/auth/auth_service.dart';
 import '../core/auth/auth_session.dart';
@@ -20,6 +21,7 @@ import '../repositories/product_repository.dart';
 import '../repositories/search_repository.dart';
 import '../repositories/content_repository.dart';
 import '../services/document_download_service.dart';
+import '../services/push_notification_service.dart';
 
 /// Central application state manager.
 ///
@@ -225,11 +227,37 @@ class AppState extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final deviceId = prefs.getString(AuthService.guestDeviceIdKey) ?? _session?.userId;
+      await AnalyticsService().setCollectionEnabled(prefUsageAnalytics);
       if (deviceId != null && deviceId.isNotEmpty) {
+        String? fcmToken;
+        final push = PushNotificationService();
+        if (push.isReady) {
+          fcmToken = await push.init(
+            onToken: (newToken) async {
+              await notificationRepository.registerDevice(
+                deviceId: deviceId,
+                platform: defaultTargetPlatform == TargetPlatform.iOS ? 'IOS' : 'ANDROID',
+                appVersion: '1.0.0',
+                fcmToken: newToken,
+              );
+            },
+            onForegroundMessage: (_) {
+              unawaited(
+                notificationRepository.getNotifications().then((notifs) {
+                  if (notifs.isNotEmpty) {
+                    notificationItems = notifs;
+                    notifyListeners();
+                  }
+                }).catchError((_) {}),
+              );
+            },
+          );
+        }
         await notificationRepository.registerDevice(
           deviceId: deviceId,
-          platform: 'ANDROID',
+          platform: defaultTargetPlatform == TargetPlatform.iOS ? 'IOS' : 'ANDROID',
           appVersion: '1.0.0',
+          fcmToken: fcmToken,
         );
       }
     } catch (_) {}
@@ -242,6 +270,8 @@ class AppState extends ChangeNotifier {
   void setTab(int value) {
     if (value < 0 || value > 4 || tab == value) return;
     tab = value;
+    const tabNames = ['home', 'products', 'search', 'support', 'calculators'];
+    unawaited(AnalyticsService().logScreenView(tabNames[value]));
     notifyListeners();
   }
 
@@ -271,9 +301,11 @@ class AppState extends ChangeNotifier {
       return false;
     }
 
-    if (loggedIn &&
+    final isEndUserJwt = loggedIn &&
+        (role == AppRole.guest || role == AppRole.employee) &&
         _session?.accessToken != null &&
-        !_session!.accessToken!.startsWith('demo_mode_')) {
+        !_session!.accessToken!.startsWith('demo_mode_');
+    if (isEndUserJwt) {
       try {
         final res = await ApiClient().patch(
           '/users/me',
@@ -364,6 +396,9 @@ class AppState extends ChangeNotifier {
       await prefs.setBool(prefUsageAnalyticsKey, prefUsageAnalytics);
       await prefs.setBool(prefCrashReportsKey, prefCrashReports);
 
+      if (usageAnalytics != null) {
+        unawaited(AnalyticsService().setCollectionEnabled(prefUsageAnalytics));
+      }
       if (onSavePreferences != null) {
         final ok = await onSavePreferences!(_currentPreferencesMap());
         if (!ok) {
@@ -787,11 +822,13 @@ class AppState extends ChangeNotifier {
     if (!permissions.canBookmark) {
       return false;
     }
-    if (bookmarks.contains(id)) {
+    final wasBookmarked = bookmarks.contains(id);
+    if (wasBookmarked) {
       bookmarks.remove(id);
     } else {
       bookmarks.add(id);
     }
+    unawaited(AnalyticsService().logBookmark(targetId: id, added: !wasBookmarked));
     final token = _session?.accessToken;
     final isDemo = token?.startsWith('demo_mode_') == true;
     if (!loggedIn) {

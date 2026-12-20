@@ -207,6 +207,7 @@ class TrainingQuiz {
   final String id;
   final String title;
   final String description;
+  final int revision;
   final List<TrainingQuestion> questions;
   final bool allowUnanswered;
   final TrainingSubmissionResult? lastSubmission;
@@ -215,6 +216,7 @@ class TrainingQuiz {
     required this.id,
     required this.title,
     this.description = '',
+    this.revision = 1,
     required this.questions,
     this.allowUnanswered = false,
     this.lastSubmission,
@@ -238,6 +240,7 @@ class TrainingQuiz {
       id: (json['id'] ?? '').toString(),
       title: (json['title'] ?? 'Module Quiz').toString(),
       description: (json['description'] ?? '').toString(),
+      revision: json['revision'] is num ? (json['revision'] as num).toInt() : 1,
       questions: questions,
       allowUnanswered: json['allow_unanswered'] == true,
       lastSubmission: rawLast is Map
@@ -253,6 +256,7 @@ class TrainingAssessment {
   final String id;
   final String title;
   final String instructions;
+  final int revision;
   final List<TrainingQuestion> questions;
   final bool allowRetry;
   final TrainingSubmissionResult? lastSubmission;
@@ -261,6 +265,7 @@ class TrainingAssessment {
     required this.id,
     required this.title,
     this.instructions = '',
+    this.revision = 1,
     required this.questions,
     this.allowRetry = true,
     this.lastSubmission,
@@ -285,6 +290,7 @@ class TrainingAssessment {
       title: (json['title'] ?? 'Module Assessment').toString(),
       instructions:
           (json['instructions'] ?? json['description'] ?? '').toString(),
+      revision: json['revision'] is num ? (json['revision'] as num).toInt() : 1,
       questions: questions,
       allowRetry: json['allow_retry'] != false,
       lastSubmission: rawLast is Map
@@ -407,6 +413,7 @@ class TrainingModule {
   final String description;
   final String category;
   final String? durationLabel;
+  final int revision;
   final TrainingModuleStatus status;
   final int? completedLessonsCount;
   final int? totalLessonsCount;
@@ -423,6 +430,7 @@ class TrainingModule {
     this.description = '',
     this.category = '',
     this.durationLabel,
+    this.revision = 1,
     this.status = TrainingModuleStatus.unknown,
     this.completedLessonsCount,
     this.totalLessonsCount,
@@ -461,6 +469,7 @@ class TrainingModule {
       description: description,
       category: category,
       durationLabel: durationLabel,
+      revision: revision,
       status: status ?? this.status,
       completedLessonsCount:
           completedLessonsCount ?? this.completedLessonsCount,
@@ -503,6 +512,7 @@ class TrainingModule {
       description: (json['description'] ?? '').toString(),
       category: (json['category'] ?? '').toString(),
       durationLabel: json['duration']?.toString(),
+      revision: json['revision'] is num ? (json['revision'] as num).toInt() : 1,
       status: TrainingModuleStatus.fromString(json['status']?.toString()),
       completedLessonsCount:
           rawCompleted is num ? rawCompleted.toInt() : null,

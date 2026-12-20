@@ -26,7 +26,6 @@ class EmployeePortalScreen extends StatefulWidget {
 
 class _EmployeePortalScreenState extends State<EmployeePortalScreen> {
   Map<String, dynamic>? _employeeContent;
-  Map<String, dynamic>? _contactContent;
   bool _isLoading = false;
   String? _errorMessage;
   bool _hasLoaded = false;
@@ -43,7 +42,6 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen> {
     } else if (!isAuthorized && _hasLoaded) {
       _hasLoaded = false;
       _employeeContent = null;
-      _contactContent = null;
       _errorMessage = null;
     }
   }
@@ -54,34 +52,27 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen> {
       _errorMessage = null;
     });
 
-    final repo = context.read<AppState>().contentRepository;
+    final appState = context.read<AppState>();
+    final repo = appState.contentRepository;
     Map<String, dynamic>? empContent;
-    Map<String, dynamic>? contactContent;
     String? fatalError;
 
     try {
-      empContent = await repo.getPublicContent('employee-portal');
+      empContent = await repo.getEmployeePortal(lang: appState.language);
     } on ContentException catch (e) {
-      // 404 means the optional CMS key isn't seeded yet; network/5xx errors surface clearly
-      if (e.statusCode != 404) {
+      if (e.statusCode == 401 || e.statusCode == 403) {
+        empContent = null;
+        fatalError = e.message;
+      } else if (e.statusCode != 404) {
         fatalError = e.message;
       }
     } catch (e) {
       fatalError = e.toString();
     }
 
-    try {
-      contactContent = await repo.getPublicContent('contact');
-    } on ContentException catch (e) {
-      if (e.statusCode != 404 && fatalError == null && empContent == null) {
-        fatalError = e.message;
-      }
-    } catch (_) {}
-
     if (!mounted) return;
     setState(() {
       _employeeContent = empContent;
-      _contactContent = contactContent;
       _errorMessage = fatalError;
       _isLoading = false;
     });
@@ -126,33 +117,6 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen> {
     }
     parseList(_employeeContent?['engineering_contacts'] ??
         _employeeContent?['contacts']);
-
-    if (results.isEmpty && _contactContent != null) {
-      final contactBody = _contactContent?['content'] is Map
-          ? Map<String, dynamic>.from(_contactContent!['content'] as Map)
-          : _contactContent!;
-      parseList(contactBody['engineering_contacts'] ?? contactBody['contacts']);
-      if (results.isEmpty) {
-        final supportEmail =
-            (contactBody['support_email'] ?? contactBody['email'] ?? '')
-                .toString()
-                .trim();
-        final supportPhone =
-            (contactBody['support_phone'] ?? contactBody['phone'] ?? '')
-                .toString()
-                .trim();
-        if (supportEmail.isNotEmpty || supportPhone.isNotEmpty) {
-          results.add({
-            'name': _contactContent?['title']?.toString().trim().isNotEmpty == true
-                ? _contactContent!['title'].toString().trim()
-                : 'CAMSO Technical & Engineering Support',
-            'role': 'Corporate Contact Directory',
-            'email': supportEmail,
-            'phone': supportPhone,
-          });
-        }
-      }
-    }
 
     return results;
   }

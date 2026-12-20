@@ -112,9 +112,13 @@ class _TrainingQuizScreenState extends State<TrainingQuizScreen> {
     });
 
     try {
+      final idempotencyKey =
+          'quiz-${widget.quiz.id}-rev${widget.quiz.revision}-${DateTime.now().millisecondsSinceEpoch}';
       final result = await _repo.submitQuiz(
         quizId: widget.quiz.id,
         answers: Map<String, dynamic>.from(_answers),
+        revision: widget.quiz.revision,
+        idempotencyKey: idempotencyKey,
       );
       if (!mounted) return;
       setState(() {

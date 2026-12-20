@@ -94,8 +94,12 @@ class _LessonViewerScreenState extends State<LessonViewerScreen> {
       return;
     }
 
-    final src = _currentLesson.videoUrl?.trim();
+    var src = _currentLesson.videoUrl?.trim();
     if (!_isValidHttpUrl(src)) {
+      src = await _repo.getLessonVideoUrl(_currentLesson.id);
+    }
+    if (!_isValidHttpUrl(src)) {
+      if (!mounted) return;
       setState(() {
         _videoLoading = false;
         _videoError = 'Video lesson source URL is unavailable or invalid.';
@@ -178,6 +182,7 @@ class _LessonViewerScreenState extends State<LessonViewerScreen> {
       moduleId: widget.module.id,
       lessonId: _currentLesson.id,
       positionSeconds: pos,
+      revision: widget.module.revision,
       durationSeconds:
           s.duration.inSeconds > 0 ? s.duration.inSeconds : null,
     );
@@ -204,6 +209,7 @@ class _LessonViewerScreenState extends State<LessonViewerScreen> {
       final result = await _repo.markLessonComplete(
         moduleId: widget.module.id,
         lessonId: _currentLesson.id,
+        revision: widget.module.revision,
         videoPositionSeconds: _videoSession?.position.inSeconds,
       );
       if (!mounted) return;

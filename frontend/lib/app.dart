@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'core/analytics/analytics_service.dart';
 import 'theme/app_theme.dart';
 import 'state/app_state.dart';
 import 'screens/calculators_screen.dart';
@@ -47,10 +48,14 @@ class CamsoApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final analyticsObserver = AnalyticsService().navigatorObserver;
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'CAMSO by CEAT',
       theme: buildTheme(),
+      navigatorObservers: [
+        if (analyticsObserver != null) analyticsObserver,
+      ],
       builder: (context, child) {
         final mediaQuery = MediaQuery.of(context);
         final isWide = mediaQuery.size.width > 680;

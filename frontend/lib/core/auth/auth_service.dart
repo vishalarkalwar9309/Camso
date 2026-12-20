@@ -52,6 +52,10 @@ class AuthService {
   static const String sessionKey = 'camso_auth_session';
   static const String guestDeviceIdKey = 'camso_guest_device_id';
 
+  AuthService() {
+    ApiClient().setRefreshHandler(refreshActiveSession);
+  }
+
   static String get apiBaseUrl => ApiClient.baseUrl;
 
   /// Standard demo credentials aligned with backend seeds and roles.
@@ -383,8 +387,114 @@ class AuthService {
     return session;
   }
 
-  /// Sign out and clear stored session and API authorization headers.
+  /// Refreshes the persisted session access token using its refresh token.
+  /// Returns the new access token on success, or null if refresh is unavailable/rejected.
+  Future<String?> refreshActiveSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(sessionKey);
+      if (raw == null || raw.trim().isEmpty) return null;
+      final session = AuthSession.deserialize(raw);
+      if (session == null ||
+          session.refreshToken == null ||
+          session.refreshToken!.isEmpty ||
+          session.refreshToken!.startsWith('demo_mode_')) {
+        return null;
+      }
+
+      String refreshPath;
+      if (session.role == AppRole.admin) {
+        refreshPath = '/admin-auth/refresh';
+      } else if (session.role == AppRole.dealer ||
+          session.role == AppRole.distributor ||
+          session.role == AppRole.oemPartner) {
+        refreshPath = '/business-auth/refresh';
+      } else {
+        refreshPath = '/auth/refresh';
+      }
+
+      final res = await ApiClient().post(
+        refreshPath,
+        body: {'refresh_token': session.refreshToken},
+        timeout: const Duration(seconds: 4),
+      );
+      if (!res.isSuccess || res.data is! Map) {
+        if (res.statusCode == 401 || res.statusCode == 403) {
+          await clearSession();
+          ApiClient().setAuthToken(null);
+        }
+        return null;
+      }
+
+      final data = res.data as Map;
+      final tokensMap = data['tokens'] is Map ? data['tokens'] as Map : data;
+      final newAccess = (tokensMap['access_token'] ??
+              tokensMap['accessToken'] ??
+              data['access_token'] ??
+              data['token'])
+          ?.toString();
+      final newRefresh = (tokensMap['refresh_token'] ??
+              tokensMap['refreshToken'] ??
+              data['refresh_token'])
+          ?.toString() ??
+          session.refreshToken;
+
+      if (newAccess == null || newAccess.isEmpty) return null;
+
+      final rotated = AuthSession(
+        userId: session.userId,
+        email: session.email,
+        displayName: session.displayName,
+        role: session.role,
+        organizationName: session.organizationName,
+        organizationCode: session.organizationCode,
+        accessToken: newAccess,
+        refreshToken: newRefresh,
+        isGuest: session.isGuest,
+        phone: session.phone,
+        preferredLanguage: session.preferredLanguage,
+      );
+      await saveSession(rotated);
+      ApiClient().setAuthToken(newAccess);
+      return newAccess;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Sign out, revoke backend refresh token when present, and clear stored session.
   Future<void> logout() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(sessionKey);
+      final session = (raw != null && raw.trim().isNotEmpty)
+          ? AuthSession.deserialize(raw)
+          : null;
+      final refreshToken = session?.refreshToken;
+      if (session != null &&
+          refreshToken != null &&
+          refreshToken.isNotEmpty &&
+          !refreshToken.startsWith('demo_mode_')) {
+        String logoutPath;
+        if (session.role == AppRole.admin) {
+          logoutPath = '/admin-auth/logout';
+        } else if (session.role == AppRole.dealer ||
+            session.role == AppRole.distributor ||
+            session.role == AppRole.oemPartner) {
+          logoutPath = '/business-auth/logout';
+        } else {
+          logoutPath = '/auth/logout';
+        }
+        await ApiClient()
+            .post(
+              logoutPath,
+              body: {'refresh_token': refreshToken},
+              timeout: const Duration(seconds: 2),
+            )
+            .catchError((_) => ApiResponse.failure('logout skipped'));
+      }
+    } catch (_) {}
+
     ApiClient().setAuthToken(null);
     await clearSession();
   }

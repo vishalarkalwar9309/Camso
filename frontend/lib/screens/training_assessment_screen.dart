@@ -84,9 +84,13 @@ class _TrainingAssessmentScreenState extends State<TrainingAssessmentScreen> {
     });
 
     try {
+      final idempotencyKey =
+          'assess-${widget.assessment.id}-rev${widget.assessment.revision}-${DateTime.now().millisecondsSinceEpoch}';
       final result = await _repo.submitAssessment(
         assessmentId: widget.assessment.id,
         answers: Map<String, dynamic>.from(_answers),
+        revision: widget.assessment.revision,
+        idempotencyKey: idempotencyKey,
       );
       if (!mounted) return;
       setState(() {

@@ -355,6 +355,29 @@ class ClaimsRepository {
     );
   }
 
+  Future<String> resolveAttachmentDownloadUrl({
+    required String claimId,
+    required ClaimAttachment attachment,
+  }) async {
+    final rawUrl = (attachment.fileUrl ?? '').trim();
+    if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
+      return rawUrl;
+    }
+    final res = await _apiClient.get('/claims/$claimId/attachments/${attachment.id}/download');
+    if (res.isSuccess && res.data is Map) {
+      final map = res.data as Map;
+      final signed = (map['download_url'] ?? map['url'])?.toString().trim();
+      if (signed != null && signed.isNotEmpty) {
+        return ApiClient.resolveUrl(signed);
+      }
+    }
+    throw ClaimException(
+      res.errorMessage ?? 'Attachment download URL is currently unavailable.',
+      statusCode: res.statusCode,
+      isNetworkError: res.statusCode == 0 || res.statusCode == 408,
+    );
+  }
+
   ClaimsListResult _parseClaimsList(
     dynamic raw, {
     String? currentUserId,

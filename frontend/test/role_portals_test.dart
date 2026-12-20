@@ -569,28 +569,25 @@ void main() {
     testWidgets('EmployeePortalScreen loads CMS contacts & employee documents without hardcoded fake contacts', (tester) async {
       final apiClient = ApiClient();
       apiClient.setClientForTesting(_PortalHttpClient((req) async {
-        if (req.url.path == '/api/v1/content/employee-portal') {
+        if (req.url.path == '/api/v1/business/employee/portal') {
           return _json({
             'success': true,
             'data': {
-              'key': 'employee-portal',
-              'content': {
-                'engineering_contacts': [
-                  {
-                    'name': 'Field Engineering Desk EU',
-                    'role': 'Application Engineering',
-                    'email': 'eng-eu@camso.test',
-                    'phone': '+49 89 0000 1111',
-                  },
-                ],
-                'resources': [
-                  {
-                    'title': 'Track Compound Test Protocol',
-                    'description': 'Official lab procedure',
-                    'category': 'R&D',
-                  },
-                ],
-              },
+              'engineering_contacts': [
+                {
+                  'name': 'Field Engineering Desk EU',
+                  'role': 'Application Engineering',
+                  'email': 'eng-eu@camso.test',
+                  'phone': '+49 89 0000 1111',
+                },
+              ],
+              'resources': [
+                {
+                  'title': 'Track Compound Test Protocol',
+                  'description': 'Official lab procedure',
+                  'category': 'R&D',
+                },
+              ],
             },
           });
         }

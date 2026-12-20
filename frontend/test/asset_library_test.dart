@@ -398,7 +398,14 @@ void main() {
 
     testWidgets('AssetDetailScreen handles variants, kit bundle, download/open/share, restricted & unavailable states', (tester) async {
       final apiClient = ApiClient();
-      apiClient.setClientForTesting(_TestHttpClient((_) async {
+      apiClient.setClientForTesting(_TestHttpClient((req) async {
+        if (req.url.path.startsWith('/api/v1/assets/') &&
+            req.url.path.endsWith('/download')) {
+          return _jsonStreamed({
+            'success': true,
+            'data': {'download_url': 'https://cdn.camso.test/assets/kit.zip'},
+          });
+        }
         return _jsonStreamed({'success': true, 'data': []});
       }));
       final repo = AssetRepository(apiClient: apiClient);

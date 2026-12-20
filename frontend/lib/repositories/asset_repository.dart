@@ -63,33 +63,20 @@ class AssetRepository {
       );
     }
 
-    // If /assets is not yet mounted on backend (404/501), check optional CMS content key
     if (res.statusCode == 404 || res.statusCode == 501) {
-      final cmsRes = await _apiClient.get('/content/asset-library');
-      if (cmsRes.isSuccess) {
-        final cmsData = cmsRes.data is Map && (cmsRes.data as Map)['content'] != null
-            ? (cmsRes.data as Map)['content']
-            : cmsRes.data;
-        var list = _extractAssetsList(cmsData);
-        if (category != null) {
-          list = list.where((a) => a.category == category).toList();
-        }
-        if (query != null && query.trim().isNotEmpty) {
-          final q = query.trim().toLowerCase();
-          list = list.where((a) {
-            return a.title.toLowerCase().contains(q) ||
-                a.description.toLowerCase().contains(q) ||
-                (a.campaignName?.toLowerCase().contains(q) ?? false);
-          }).toList();
-        }
-        return AssetLibraryResult(assets: list);
-      }
-
       return const AssetLibraryResult(
         assets: [],
         isIntegrationPending: true,
         message:
-            'Asset Library endpoint (/api/v1/assets) is awaiting backend integration.',
+            'Asset Library endpoint (/api/v1/assets) is unavailable.',
+      );
+    }
+
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      throw AssetException(
+        res.errorMessage ??
+            'Access restricted. Sign in with an approved partner or employee account.',
+        statusCode: res.statusCode,
       );
     }
 
@@ -118,18 +105,17 @@ class AssetRepository {
       if (res.data is Map) {
         final map = res.data as Map;
         final url = (map['download_url'] ?? map['url'])?.toString().trim();
-        if (url != null && url.isNotEmpty) return url;
-      }
-      if (directUrl != null && directUrl.trim().isNotEmpty) {
-        return directUrl.trim();
+        if (url != null && url.isNotEmpty) {
+          return ApiClient.resolveUrl(url);
+        }
       }
     }
 
-    // If /assets/:id/download isn't implemented (404/501) and a validated direct URL exists
-    if ((res.statusCode == 404 || res.statusCode == 501) &&
-        directUrl != null &&
-        directUrl.trim().isNotEmpty) {
-      return directUrl.trim();
+    if (res.statusCode == 404) {
+      throw AssetException(
+        res.errorMessage ?? 'Asset is currently unavailable.',
+        statusCode: 404,
+      );
     }
 
     if (res.statusCode == 403 || res.statusCode == 401) {

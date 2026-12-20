@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../components/product_card.dart';
 import '../components/search_discovery_widgets.dart';
+import '../core/analytics/analytics_service.dart';
 import '../core/utils/ui_feedback.dart';
 import '../models/product.dart';
 import '../models/search_discovery_options.dart';
@@ -89,6 +90,22 @@ class _SearchScreenState extends State<SearchScreen> {
     _loadMetadata();
   }
 
+  String? _resolvedCountryCode(AppState appState) {
+    final label = _popularRegionLabel?.trim();
+    if (label != null && label.isNotEmpty) return label;
+    final lang = appState.language.trim().toLowerCase();
+    switch (lang) {
+      case 'fr':
+        return 'FR';
+      case 'de':
+        return 'DE';
+      case 'it':
+        return 'IT';
+      default:
+        return null;
+    }
+  }
+
   Future<void> _loadMetadata() async {
     final appState = context.read<AppState>();
     try {
@@ -96,8 +113,9 @@ class _SearchScreenState extends State<SearchScreen> {
         await appState.initFuture;
       }
       if (!mounted) return;
+      final region = _resolvedCountryCode(appState);
       final results = await Future.wait([
-        _searchRepository.getPopularSearchesWithMeta(),
+        _searchRepository.getPopularSearchesWithMeta(region: region),
         _searchRepository.getRecentSearches(),
         _searchRepository.getDiscoveryOptions(
           knownProducts: appState.productItems,
@@ -256,10 +274,16 @@ class _SearchScreenState extends State<SearchScreen> {
     });
 
     try {
+      final appState = context.read<AppState>();
+      final country = _resolvedCountryCode(appState);
       final items = await _searchRepository.searchWithFilters(
         query: q,
         filters: _activeFilters,
+        country: country,
       );
+      if (q.isNotEmpty) {
+        unawaited(AnalyticsService().logSearch(query: q, region: country));
+      }
       if (!mounted) return;
       setState(() {
         _results = items;
@@ -754,9 +778,26 @@ class _SearchScreenState extends State<SearchScreen> {
         if (res.isIntegrationPending) {
           _imageIntegrationPendingMsg = res.message;
           _showingImageResults = false;
+        } else if (res.items.isEmpty && res.manualSearchSuggested) {
+          _results = const [];
+          _showingImageResults = false;
+          _imageIntegrationPendingMsg = res.message;
+          if (res.extractedTerms.isNotEmpty) {
+            final termText = res.extractedTerms.join(' ');
+            _controller.text = termText;
+            query = termText;
+          }
         } else {
           _results = res.items;
           _showingImageResults = true;
+          if (res.extractedTerms.isNotEmpty) {
+            unawaited(
+              AnalyticsService().logSearch(
+                query: res.extractedTerms.join(' '),
+                region: _resolvedCountryCode(context.read<AppState>()),
+              ),
+            );
+          }
         }
       });
     } catch (e) {

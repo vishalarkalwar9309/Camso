@@ -1,3 +1,4 @@
+import '../core/analytics/analytics_service.dart';
 import '../core/api/api_client.dart';
 import '../models/technical_calculator.dart';
 
@@ -75,6 +76,7 @@ class TechnicalCalculatorRepository {
     );
 
     if (res.isSuccess && res.data is Map) {
+      AnalyticsService().logCalculation(toolType.apiCode);
       return TechnicalCalculationResult.fromJson(
         Map<String, dynamic>.from(res.data as Map),
         toolType: toolType,

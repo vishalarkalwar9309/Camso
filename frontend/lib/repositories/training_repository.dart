@@ -77,19 +77,19 @@ class TrainingRepository {
     }
 
     if (res.statusCode == 404 || res.statusCode == 501) {
-      final cmsRes = await _apiClient.get('/content/training-centre');
-      if (cmsRes.isSuccess) {
-        final contentData =
-            cmsRes.data is Map && (cmsRes.data as Map)['content'] != null
-                ? (cmsRes.data as Map)['content']
-                : cmsRes.data;
-        return _parseDashboardData(contentData);
-      }
       return const TrainingDashboardResult(
         modules: [],
         isIntegrationPending: true,
         message:
-            'Training Centre endpoint (/api/v1/training/modules) is awaiting backend integration.',
+            'Training Centre endpoint (/api/v1/training/modules) is unavailable.',
+      );
+    }
+
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      throw TrainingException(
+        res.errorMessage ??
+            'Access restricted. Sign in with an approved partner or employee account.',
+        statusCode: res.statusCode,
       );
     }
 
@@ -136,15 +136,29 @@ class TrainingRepository {
     );
   }
 
+  Future<String?> getLessonVideoUrl(String lessonId) async {
+    final res = await _apiClient.get('/training/lessons/$lessonId/video');
+    if (res.isSuccess && res.data is Map) {
+      final map = res.data as Map;
+      final url = (map['video_url'] ?? map['url'])?.toString().trim();
+      if (url != null && url.isNotEmpty) {
+        return ApiClient.resolveUrl(url);
+      }
+    }
+    return null;
+  }
+
   Future<TrainingLessonCompletionResult> markLessonComplete({
     required String moduleId,
     required String lessonId,
+    int revision = 1,
     int? videoPositionSeconds,
   }) async {
     final res = await _apiClient.post(
       '/training/lessons/$lessonId/complete',
       body: {
         'module_id': moduleId,
+        'revision': revision,
         if (videoPositionSeconds != null)
           'position_seconds': videoPositionSeconds,
       },
@@ -196,6 +210,7 @@ class TrainingRepository {
     required String moduleId,
     required String lessonId,
     required int positionSeconds,
+    int revision = 1,
     int? durationSeconds,
   }) async {
     try {
@@ -203,6 +218,7 @@ class TrainingRepository {
         '/training/lessons/$lessonId/progress',
         body: {
           'module_id': moduleId,
+          'revision': revision,
           'position_seconds': positionSeconds,
           if (durationSeconds != null) 'duration_seconds': durationSeconds,
         },
@@ -215,10 +231,16 @@ class TrainingRepository {
   Future<TrainingSubmissionResult> submitQuiz({
     required String quizId,
     required Map<String, dynamic> answers,
+    int revision = 1,
+    String? idempotencyKey,
   }) async {
     final res = await _apiClient.post(
       '/training/quizzes/$quizId/submit',
-      body: {'answers': answers},
+      headers: {
+        if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+          'Idempotency-Key': idempotencyKey,
+      },
+      body: {'revision': revision, 'answers': answers},
     );
 
     if (res.isSuccess) {
@@ -253,10 +275,16 @@ class TrainingRepository {
   Future<TrainingSubmissionResult> submitAssessment({
     required String assessmentId,
     required Map<String, dynamic> answers,
+    int revision = 1,
+    String? idempotencyKey,
   }) async {
     final res = await _apiClient.post(
-      '/training/assessments/$assessmentId/submit',
-      body: {'answers': answers},
+      '/training/modules/$assessmentId/assess',
+      headers: {
+        if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+          'Idempotency-Key': idempotencyKey,
+      },
+      body: {'revision': revision, 'answers': answers},
     );
 
     if (res.isSuccess) {

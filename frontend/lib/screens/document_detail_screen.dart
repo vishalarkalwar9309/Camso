@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/analytics/analytics_service.dart';
 import '../core/auth/bookmark_guard.dart';
 import '../data/mock_data.dart';
 import '../models/document.dart';
@@ -695,6 +696,13 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       repository: state.documentRepository,
       canDownload: canDownload,
     );
+    if (result.success) {
+      AnalyticsService().logDocumentDownload(
+        documentId: doc.id,
+        title: doc.title,
+        type: doc.type,
+      );
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

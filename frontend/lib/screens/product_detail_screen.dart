@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+
+import '../core/analytics/analytics_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../components/document_card.dart';
@@ -57,6 +59,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     _imagePageController = PageController();
     _fetchProductDetail();
     _fetchAvailability();
+    AnalyticsService().logProductView(
+      productId: _currentProduct.id,
+      pid: _currentProduct.pid,
+      name: _currentProduct.name,
+    );
   }
 
   @override

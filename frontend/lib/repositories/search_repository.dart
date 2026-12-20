@@ -47,6 +47,11 @@ class SearchRepository {
     String query, {
     String? categoryId,
     Map<String, String>? specFilters,
+    String? equipmentModel,
+    String? applicationType,
+    String? vehicleModel,
+    String? industrySegment,
+    String? country,
     int page = 1,
     int pageSize = 20,
   }) async {
@@ -55,8 +60,12 @@ class SearchRepository {
         categoryId != null && categoryId.isNotEmpty && categoryId.toLowerCase() != 'all';
     final hasSpecs = specFilters != null &&
         specFilters.values.any((v) => v.trim().isNotEmpty);
+    final hasDirectDims = (equipmentModel != null && equipmentModel.trim().isNotEmpty) ||
+        (applicationType != null && applicationType.trim().isNotEmpty) ||
+        (vehicleModel != null && vehicleModel.trim().isNotEmpty) ||
+        (industrySegment != null && industrySegment.trim().isNotEmpty);
 
-    if (q.isEmpty && !hasCategory && !hasSpecs) return [];
+    if (q.isEmpty && !hasCategory && !hasSpecs && !hasDirectDims) return [];
 
     final queryParams = <String, String>{
       if (q.isNotEmpty) 'q': q,
@@ -65,6 +74,21 @@ class SearchRepository {
     };
     if (hasCategory) {
       queryParams['category'] = categoryId;
+    }
+    if (equipmentModel != null && equipmentModel.trim().isNotEmpty) {
+      queryParams['equipment_model'] = equipmentModel.trim();
+    }
+    if (applicationType != null && applicationType.trim().isNotEmpty) {
+      queryParams['application_type'] = applicationType.trim();
+    }
+    if (vehicleModel != null && vehicleModel.trim().isNotEmpty) {
+      queryParams['vehicle_model'] = vehicleModel.trim();
+    }
+    if (industrySegment != null && industrySegment.trim().isNotEmpty) {
+      queryParams['industry_segment'] = industrySegment.trim();
+    }
+    if (country != null && country.trim().isNotEmpty) {
+      queryParams['country'] = country.trim();
     }
     if (specFilters != null) {
       specFilters.forEach((key, val) {
@@ -112,22 +136,33 @@ class SearchRepository {
   Future<List<Product>> searchWithFilters({
     required String query,
     required SearchFilterCriteria filters,
+    String? country,
     int pageSize = 50,
   }) async {
     final singleCategory =
         filters.categories.length == 1 ? filters.categories.first : null;
+    final singleVehicle =
+        filters.vehicleModels.length == 1 ? filters.vehicleModels.first : null;
+    final singleIndustry =
+        filters.industrySegments.length == 1 ? filters.industrySegments.first : null;
+    final singleEquipment =
+        filters.equipmentModels.length == 1 ? filters.equipmentModels.first : null;
+    final singleApplication =
+        filters.applicationTypes.length == 1 ? filters.applicationTypes.first : null;
+
     final specFilters = <String, String>{};
-    if (filters.vehicleModels.length == 1) {
-      specFilters['vehicle_model'] = filters.vehicleModels.first;
-    }
-    if (filters.industrySegments.length == 1) {
-      specFilters['industry_segment'] = filters.industrySegments.first;
-    }
+    if (singleVehicle != null) specFilters['vehicle_model'] = singleVehicle;
+    if (singleIndustry != null) specFilters['industry_segment'] = singleIndustry;
 
     final results = await searchProducts(
       query,
       categoryId: singleCategory,
       specFilters: specFilters.isNotEmpty ? specFilters : null,
+      equipmentModel: singleEquipment,
+      applicationType: singleApplication,
+      vehicleModel: singleVehicle,
+      industrySegment: singleIndustry,
+      country: country,
       pageSize: pageSize,
     );
 
@@ -230,6 +265,10 @@ class SearchRepository {
           await _persistRecentLocal(_localRecent);
           return results;
         }
+        // Authoritative empty history from server clears stale local cache.
+        _localRecent.clear();
+        await _persistRecentLocal(const []);
+        return const [];
       }
     } catch (_) {}
 
@@ -431,18 +470,39 @@ class SearchRepository {
     );
 
     if (res.isSuccess) {
+      final dataMap = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : null;
       final rawList = res.data is List
           ? res.data as List
-          : (res.data is Map && res.data['items'] is List)
-              ? res.data['items'] as List
-              : (res.data is Map && res.data['products'] is List)
-                  ? res.data['products'] as List
+          : (dataMap != null && dataMap['items'] is List)
+              ? dataMap['items'] as List
+              : (dataMap != null && dataMap['products'] is List)
+                  ? dataMap['products'] as List
                   : const [];
       final items = rawList
           .whereType<Map>()
           .map((e) => Product.fromJson(Map<String, dynamic>.from(e)))
           .toList();
-      return ImageSearchResult(items: items);
+      final status = dataMap?['status']?.toString();
+      final rawTerms = dataMap?['extracted_terms'];
+      final extractedTerms = rawTerms is List
+          ? rawTerms.map((t) => t.toString().trim()).where((t) => t.isNotEmpty).toList()
+          : const <String>[];
+      final manualSearch = dataMap?['manual_search'] == true;
+      String? msg;
+      if (status == 'NO_TEXT') {
+        msg = 'No readable tyre size or part code detected in the image. Enter your search manually.';
+      } else if (status == 'NO_MATCH') {
+        msg = extractedTerms.isNotEmpty
+            ? 'Detected "${extractedTerms.join(' ')}" without an exact catalogue match. Try editing the search text.'
+            : 'No catalogue matches found for the detected text. Try manual search.';
+      }
+      return ImageSearchResult(
+        items: items,
+        status: status,
+        extractedTerms: extractedTerms,
+        manualSearchSuggested: manualSearch,
+        message: msg,
+      );
     }
 
     if (res.statusCode == 404 || res.statusCode == 501) {
@@ -452,6 +512,25 @@ class SearchRepository {
         message:
             'Image-based product recognition is pending backend integration. '
             'Your selected image was validated and is ready once the image search endpoint is active.',
+      );
+    }
+
+    if (res.statusCode == 413) {
+      throw const SearchException(
+        'Selected image exceeds the 5 MB limit. Please choose a smaller image or enter text manually.',
+        statusCode: 413,
+      );
+    }
+    if (res.statusCode == 415 || res.statusCode == 422) {
+      throw SearchException(
+        res.errorMessage ?? 'Unsupported or unreadable image format. Please try JPEG/PNG or manual search.',
+        statusCode: res.statusCode,
+      );
+    }
+    if (res.statusCode == 429 || res.statusCode == 503 || res.statusCode == 504) {
+      throw const SearchException(
+        'Image recognition service is temporarily busy or timed out. Please try manual text search.',
+        statusCode: 503,
       );
     }
 

@@ -1016,6 +1016,23 @@ class _DealerSupportScreenState extends State<DealerSupportScreen> {
                     ),
                   ),
                 ),
+
+                // Required OpenStreetMap tile attribution
+                Positioned(
+                  bottom: 6,
+                  left: 8,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Text(
+                      '© OpenStreetMap contributors',
+                      style: TextStyle(fontSize: 9.5, color: Colors.black87),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

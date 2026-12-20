@@ -50,12 +50,37 @@ class ApiClient {
   );
 
   String? _authToken;
+  Future<String?> Function()? _onUnauthorizedRefresh;
+  Future<String?>? _refreshInFlight;
 
   void setAuthToken(String? token) {
     _authToken = token;
   }
 
   String? get authToken => _authToken;
+
+  /// Registers a callback invoked once on 401 responses to rotate tokens.
+  void setRefreshHandler(Future<String?> Function()? handler) {
+    _onUnauthorizedRefresh = handler;
+  }
+
+  /// Resolves relative backend paths (e.g. `/api/v1/assets/:id/download`)
+  /// against [baseUrl]'s origin without duplicating `/api/v1`.
+  static String resolveUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    final baseUri = Uri.parse(baseUrl);
+    if (trimmed.startsWith('/api/')) {
+      return '${baseUri.origin}$trimmed';
+    }
+    if (trimmed.startsWith('/')) {
+      return '$baseUrl$trimmed';
+    }
+    return '$baseUrl/$trimmed';
+  }
 
   http.Client _client = http.Client();
 
@@ -96,6 +121,44 @@ class ApiClient {
     return headers;
   }
 
+  static bool _isAuthLifecyclePath(String path) {
+    final clean = path.startsWith('/') ? path : '/$path';
+    return clean.startsWith('/auth/') ||
+        clean.startsWith('/business-auth/') ||
+        clean.startsWith('/admin-auth/');
+  }
+
+  Future<String?> _attemptTokenRefresh() {
+    if (_onUnauthorizedRefresh == null) return Future.value(null);
+    if (_refreshInFlight != null) return _refreshInFlight!;
+    final future = _onUnauthorizedRefresh!();
+    _refreshInFlight = future;
+    return future.whenComplete(() {
+      _refreshInFlight = null;
+    });
+  }
+
+  Future<ApiResponse<dynamic>> _executeWithRefresh(
+    String path,
+    Future<http.Response> Function() send,
+  ) async {
+    var response = await send();
+    if (response.statusCode == 401 &&
+        !_isAuthLifecyclePath(path) &&
+        _authToken != null &&
+        _authToken!.isNotEmpty &&
+        !_authToken!.startsWith('demo_mode_') &&
+        !_authToken!.startsWith('guest_token_') &&
+        !_authToken!.startsWith('mock_guest_token_')) {
+      final newToken = await _attemptTokenRefresh();
+      if (newToken != null && newToken.isNotEmpty) {
+        _authToken = newToken;
+        response = await send();
+      }
+    }
+    return _parseResponse(response);
+  }
+
   /// Execute GET request
   Future<ApiResponse<dynamic>> get(
     String path, {
@@ -105,10 +168,10 @@ class ApiClient {
   }) async {
     try {
       final uri = _buildUri(path, queryParams);
-      final response = await _client
-          .get(uri, headers: _buildHeaders(headers))
-          .timeout(timeout);
-      return _parseResponse(response);
+      return await _executeWithRefresh(
+        path,
+        () => _client.get(uri, headers: _buildHeaders(headers)).timeout(timeout),
+      );
     } on TimeoutException {
       return ApiResponse.failure('Request timed out. Please check your connection.', statusCode: 408);
     } catch (e) {
@@ -126,10 +189,12 @@ class ApiClient {
     try {
       final uri = _buildUri(path);
       final encodedBody = body != null ? jsonEncode(body) : null;
-      final response = await _client
-          .post(uri, headers: _buildHeaders(headers), body: encodedBody)
-          .timeout(timeout);
-      return _parseResponse(response);
+      return await _executeWithRefresh(
+        path,
+        () => _client
+            .post(uri, headers: _buildHeaders(headers), body: encodedBody)
+            .timeout(timeout),
+      );
     } on TimeoutException {
       return ApiResponse.failure('Request timed out. Please check your connection.', statusCode: 408);
     } catch (e) {
@@ -147,10 +212,12 @@ class ApiClient {
     try {
       final uri = _buildUri(path);
       final encodedBody = body != null ? jsonEncode(body) : null;
-      final response = await _client
-          .put(uri, headers: _buildHeaders(headers), body: encodedBody)
-          .timeout(timeout);
-      return _parseResponse(response);
+      return await _executeWithRefresh(
+        path,
+        () => _client
+            .put(uri, headers: _buildHeaders(headers), body: encodedBody)
+            .timeout(timeout),
+      );
     } on TimeoutException {
       return ApiResponse.failure('Request timed out. Please check your connection.', statusCode: 408);
     } catch (e) {
@@ -168,10 +235,12 @@ class ApiClient {
     try {
       final uri = _buildUri(path);
       final encodedBody = body != null ? jsonEncode(body) : null;
-      final response = await _client
-          .patch(uri, headers: _buildHeaders(headers), body: encodedBody)
-          .timeout(timeout);
-      return _parseResponse(response);
+      return await _executeWithRefresh(
+        path,
+        () => _client
+            .patch(uri, headers: _buildHeaders(headers), body: encodedBody)
+            .timeout(timeout),
+      );
     } on TimeoutException {
       return ApiResponse.failure('Request timed out. Please check your connection.', statusCode: 408);
     } catch (e) {
@@ -187,10 +256,10 @@ class ApiClient {
   }) async {
     try {
       final uri = _buildUri(path);
-      final response = await _client
-          .delete(uri, headers: _buildHeaders(headers))
-          .timeout(timeout);
-      return _parseResponse(response);
+      return await _executeWithRefresh(
+        path,
+        () => _client.delete(uri, headers: _buildHeaders(headers)).timeout(timeout),
+      );
     } on TimeoutException {
       return ApiResponse.failure('Request timed out. Please check your connection.', statusCode: 408);
     } catch (e) {

@@ -762,7 +762,8 @@ void main() {
       final apiClient = ApiClient();
       var failOnce = true;
       apiClient.setClientForTesting(_TestHttpClient((req) async {
-        if (req.url.path == '/api/v1/training/assessments/assess_ctl/submit') {
+        if (req.url.path == '/api/v1/training/modules/assess_ctl/assess' ||
+            req.url.path == '/api/v1/training/assessments/assess_ctl/submit') {
           if (failOnce) {
             failOnce = false;
             return _jsonStreamed({'message': 'Gateway timeout'}, status: 503);

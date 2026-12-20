@@ -264,7 +264,7 @@ class StockPricingRepository {
     if (res.isSuccess && res.data is Map) {
       final map = res.data as Map;
       final url = (map['download_url'] ?? map['url'])?.toString().trim();
-      if (url != null && url.isNotEmpty) return url;
+      if (url != null && url.isNotEmpty) return ApiClient.resolveUrl(url);
     }
 
     if ((res.statusCode == 404 || res.statusCode == 501) && sheet.isAvailable) {
