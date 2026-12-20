@@ -30,6 +30,7 @@ class _DistributorPortalScreenState extends State<DistributorPortalScreen> {
   Map<String, dynamic>? _portalData;
   Map<String, dynamic>? _organization;
   List<Map<String, dynamic>> _networkPartners = [];
+  List<Document> _portalDocuments = [];
   bool _isLoading = false;
   String? _errorMessage;
   bool _hasLoaded = false;
@@ -49,6 +50,7 @@ class _DistributorPortalScreenState extends State<DistributorPortalScreen> {
       _portalData = null;
       _organization = null;
       _networkPartners = [];
+      _portalDocuments = [];
       _errorMessage = null;
     }
   }
@@ -64,11 +66,20 @@ class _DistributorPortalScreenState extends State<DistributorPortalScreen> {
       final portal = await repo.getDistributorPortal();
       Map<String, dynamic>? org;
       List<Map<String, dynamic>> partners = [];
+      List<Document> docs = [];
       try {
         org = await repo.getBusinessOrganization();
       } catch (_) {}
       try {
-        partners = await repo.getDealersLocator(type: 'DISTRIBUTOR');
+        partners = await repo.getDistributorNetwork();
+      } catch (_) {}
+      if (partners.isEmpty) {
+        try {
+          partners = await repo.getDealersLocator(type: 'DISTRIBUTOR');
+        } catch (_) {}
+      }
+      try {
+        docs = await repo.getDistributorDocuments(roleOnly: true);
       } catch (_) {}
 
       if (mounted) {
@@ -76,6 +87,7 @@ class _DistributorPortalScreenState extends State<DistributorPortalScreen> {
           _portalData = portal;
           _organization = org;
           _networkPartners = partners;
+          _portalDocuments = docs;
           _isLoading = false;
         });
       }
@@ -219,10 +231,13 @@ class _DistributorPortalScreenState extends State<DistributorPortalScreen> {
         const <String>[];
 
     // Strict distributor document isolation (never show dealer/employee/oem/admin docs)
-    final distributorDocs = state
-        .getVisibleDocuments()
-        .where((d) => d.accessLevel == DocumentAccessLevel.distributor)
-        .toList();
+    final mergedDistributorDocs = <String, Document>{
+      for (final d in state.getVisibleDocuments())
+        if (d.accessLevel == DocumentAccessLevel.distributor) d.id: d,
+      for (final d in _portalDocuments)
+        if (d.accessLevel == DocumentAccessLevel.distributor) d.id: d,
+    };
+    final distributorDocs = mergedDistributorDocs.values.toList();
 
     final promoNotifications = state.notificationItems
         .where((n) =>

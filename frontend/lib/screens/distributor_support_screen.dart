@@ -56,7 +56,13 @@ class _DistributorSupportScreenState extends State<DistributorSupportScreen> {
 
     try {
       final repo = context.read<AppState>().contentRepository;
-      final results = await repo.getDealersLocator(type: 'DISTRIBUTOR');
+      List<Map<String, dynamic>> results = [];
+      try {
+        results = await repo.getDistributorNetwork();
+      } catch (_) {}
+      if (results.isEmpty) {
+        results = await repo.getDealersLocator(type: 'DISTRIBUTOR');
+      }
       final mapped = results.map<DistributorRecord>((item) {
         final city = item['city']?.toString().trim() ?? '';
         final stateStr = item['state']?.toString().trim() ?? '';

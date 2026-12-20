@@ -717,5 +717,102 @@ void main() {
       expect(find.text('Regional Distributor Portal'), findsNothing);
       expect(find.text('Employee Resources'), findsNothing);
     });
+
+    testWidgets('DealerPortalScreen and DistributorPortalScreen fetch dedicated role document & network endpoints', (tester) async {
+      final apiClient = ApiClient();
+      apiClient.setClientForTesting(_PortalHttpClient((req) async {
+        if (req.url.path == '/api/v1/business/dealer/portal') {
+          return _json({
+            'success': true,
+            'data': {'portal': 'DEALER_PORTAL', 'authorized_features': []},
+          });
+        }
+        if (req.url.path == '/api/v1/business/dealer/documents') {
+          return _json({
+            'success': true,
+            'data': [
+              {
+                'id': 'doc_live_dealer',
+                'title': 'Live Dealer Commercial Schedule',
+                'document_type': 'BROCHURE',
+                'access_level': 'DEALER',
+                'format': 'PDF',
+              },
+            ],
+          });
+        }
+        if (req.url.path == '/api/v1/business/distributor/portal') {
+          return _json({
+            'success': true,
+            'data': {'portal': 'DISTRIBUTOR_PORTAL', 'authorized_features': []},
+          });
+        }
+        if (req.url.path == '/api/v1/business/distributor/documents') {
+          return _json({
+            'success': true,
+            'data': [
+              {
+                'id': 'doc_live_dist',
+                'title': 'Live Distributor Allocation Guide',
+                'document_type': 'GUIDE',
+                'access_level': 'DISTRIBUTOR',
+                'format': 'PDF',
+              },
+            ],
+          });
+        }
+        if (req.url.path == '/api/v1/business/distributor/network') {
+          return _json({
+            'success': true,
+            'data': [
+              {
+                'id': 'net_eu_1',
+                'name': 'Live Benelux Hub',
+                'city': 'Rotterdam',
+                'country': 'NL',
+              },
+            ],
+          });
+        }
+        return _json({'success': false}, status: 404);
+      }));
+
+      final dealerState = _PortalAppState(
+        testRole: AppRole.dealer,
+        contentRepository: ContentRepository(apiClient: apiClient),
+      );
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppState>.value(
+          value: dealerState,
+          child: const MaterialApp(home: DealerPortalScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final dealerScroll = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+          find.text('Live Dealer Commercial Schedule'), 160,
+          scrollable: dealerScroll);
+      expect(find.text('Live Dealer Commercial Schedule'), findsOneWidget);
+
+      final distState = _PortalAppState(
+        testRole: AppRole.distributor,
+        contentRepository: ContentRepository(apiClient: apiClient),
+      );
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppState>.value(
+          value: distState,
+          child: const MaterialApp(home: DistributorPortalScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final distScroll = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('Live Benelux Hub'), 160,
+          scrollable: distScroll);
+      expect(find.text('Live Benelux Hub'), findsOneWidget);
+      await tester.scrollUntilVisible(
+          find.text('Live Distributor Allocation Guide'), 160,
+          scrollable: distScroll);
+      expect(find.text('Live Distributor Allocation Guide'), findsOneWidget);
+    });
   });
 }

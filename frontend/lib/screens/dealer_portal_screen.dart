@@ -28,6 +28,7 @@ class DealerPortalScreen extends StatefulWidget {
 class _DealerPortalScreenState extends State<DealerPortalScreen> {
   Map<String, dynamic>? _portalData;
   Map<String, dynamic>? _organization;
+  List<Document> _portalDocuments = [];
   bool _isLoading = false;
   String? _errorMessage;
   bool _hasLoaded = false;
@@ -46,6 +47,7 @@ class _DealerPortalScreenState extends State<DealerPortalScreen> {
       _hasLoaded = false;
       _portalData = null;
       _organization = null;
+      _portalDocuments = [];
       _errorMessage = null;
     }
   }
@@ -60,14 +62,19 @@ class _DealerPortalScreenState extends State<DealerPortalScreen> {
       final repo = context.read<AppState>().contentRepository;
       final portal = await repo.getDealerPortal();
       Map<String, dynamic>? org;
+      List<Document> docs = [];
       try {
         org = await repo.getBusinessOrganization();
+      } catch (_) {}
+      try {
+        docs = await repo.getDealerDocuments(roleOnly: true);
       } catch (_) {}
 
       if (mounted) {
         setState(() {
           _portalData = portal;
           _organization = org;
+          _portalDocuments = docs;
           _isLoading = false;
         });
       }
@@ -211,10 +218,13 @@ class _DealerPortalScreenState extends State<DealerPortalScreen> {
         const <String>[];
 
     // Strict dealer document isolation (never show distributor/employee/oem/admin docs)
-    final dealerDocs = state
-        .getVisibleDocuments()
-        .where((d) => d.accessLevel == DocumentAccessLevel.dealer)
-        .toList();
+    final mergedDealerDocs = <String, Document>{
+      for (final d in state.getVisibleDocuments())
+        if (d.accessLevel == DocumentAccessLevel.dealer) d.id: d,
+      for (final d in _portalDocuments)
+        if (d.accessLevel == DocumentAccessLevel.dealer) d.id: d,
+    };
+    final dealerDocs = mergedDealerDocs.values.toList();
 
     final promoNotifications = state.notificationItems
         .where((n) =>
