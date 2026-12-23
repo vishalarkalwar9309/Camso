@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../components/claims_widgets.dart';
 import '../components/portal_summary_widgets.dart';
 import '../core/utils/ui_feedback.dart';
+import '../models/app_role.dart';
 import '../models/claim.dart';
 import '../repositories/claims_repository.dart';
 import '../services/claim_attachment_service.dart';
@@ -65,7 +66,13 @@ class _ClaimsPortalScreenState extends State<ClaimsPortalScreen>
     if (state.isRoleLoading) return;
 
     final uid = state.session?.userId;
-    if (state.loggedIn) {
+    final isDemo =
+        state.session?.accessToken?.startsWith('demo_mode_') == true;
+    final isEligibleRole = state.role == AppRole.dealer ||
+        state.role == AppRole.distributor ||
+        state.role == AppRole.oemPartner ||
+        state.role == AppRole.admin;
+    if (state.loggedIn && !isDemo && isEligibleRole) {
       if (!_hasLoaded || _loadedUserId != uid) {
         _hasLoaded = true;
         _loadedUserId = uid;
@@ -147,7 +154,14 @@ class _ClaimsPortalScreenState extends State<ClaimsPortalScreen>
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final isRoleLoading = state.isRoleLoading;
-    final eligible = state.loggedIn;
+    final isDemo =
+        state.session?.accessToken?.startsWith('demo_mode_') == true;
+    final eligible = state.loggedIn &&
+        !isDemo &&
+        (state.role == AppRole.dealer ||
+            state.role == AppRole.distributor ||
+            state.role == AppRole.oemPartner ||
+            state.role == AppRole.admin);
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -272,7 +286,7 @@ class _ClaimsPortalScreenState extends State<ClaimsPortalScreen>
               ),
               const SizedBox(height: 6),
               Text(
-                'Sign in with an eligible CAMSO partner, dealer, or customer account to submit and track your product claims.',
+                'Sign in with an approved CAMSO partner or dealer account to submit and track your product claims.',
                 textAlign: TextAlign.center,
                 style: AppTypography.body(12.5, color: AppColors.textSubtle),
               ),

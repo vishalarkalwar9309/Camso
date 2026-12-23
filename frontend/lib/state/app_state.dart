@@ -172,21 +172,41 @@ class AppState extends ChangeNotifier {
 
     await documentDownloadService.init();
 
-    // Load local guest bookmarks first so guest selections always persist
+    final isDemo = _session?.accessToken?.startsWith('demo_mode_') == true;
+    // Load account-isolated local bookmarks first
     final localGuestIds = await bookmarkRepository.loadLocalGuestBookmarks();
-    if (!loggedIn && localGuestIds.isNotEmpty) {
-      bookmarks.addAll(localGuestIds);
-    }
-
-    // Attempt live bootstrap without blocking startup
-    try {
-      final ids = await bookmarkRepository.getBookmarks();
-      bookmarks.clear();
-      bookmarks.addAll(ids);
-      if (!loggedIn && localGuestIds.isNotEmpty) {
+    if (!loggedIn) {
+      if (localGuestIds.isNotEmpty) {
         bookmarks.addAll(localGuestIds);
       }
-    } catch (_) {}
+      // Attempt live guest bookmark bootstrap without blocking startup
+      try {
+        final hasLiveGuestToken = _session?.accessToken != null &&
+            !ApiClient.isFakeLocalToken(_session?.accessToken);
+        if (hasLiveGuestToken) {
+          final ids = await bookmarkRepository.getBookmarks();
+          bookmarks
+            ..clear()
+            ..addAll(ids);
+          if (localGuestIds.isNotEmpty) {
+            bookmarks.addAll(localGuestIds);
+          }
+        }
+      } catch (_) {}
+    } else if (isDemo && _session != null) {
+      final demoIds =
+          await bookmarkRepository.loadLocalAccountBookmarks(_session!.userId);
+      bookmarks
+        ..clear()
+        ..addAll(demoIds);
+    } else {
+      try {
+        final ids = await bookmarkRepository.getBookmarks();
+        bookmarks
+          ..clear()
+          ..addAll(ids);
+      } catch (_) {}
+    }
 
     try {
       final notifs = await notificationRepository.getNotifications();
@@ -449,7 +469,9 @@ class AppState extends ChangeNotifier {
     required AppRole role,
   }) async {
     final previousSession = _session;
-    final guestBookmarks = Set<String>.from(bookmarks);
+    final wasGuestSession = previousSession == null || previousSession.isGuest;
+    final guestBookmarks =
+        wasGuestSession ? Set<String>.from(bookmarks) : const <String>{};
 
     final session = await authService.login(
       email: email,
@@ -458,6 +480,8 @@ class AppState extends ChangeNotifier {
     );
     _session = session;
     profileError = null;
+    bookmarks.clear();
+    bookmarkRepository.clearCache();
 
     await _syncGuestBookmarksAfterAuth(guestBookmarks, previousSession);
     notifyListeners();
@@ -479,7 +503,9 @@ class AppState extends ChangeNotifier {
     final cleanEmail = email.trim().toLowerCase();
     final cleanName = displayName?.trim() ?? '';
     final previousSession = _session;
-    final guestBookmarks = Set<String>.from(bookmarks);
+    final wasGuestSession = previousSession == null || previousSession.isGuest;
+    final guestBookmarks =
+        wasGuestSession ? Set<String>.from(bookmarks) : const <String>{};
 
     late final AuthSession newSession;
     if (onRegister != null) {
@@ -564,6 +590,8 @@ class AppState extends ChangeNotifier {
 
     _session = newSession;
     profileError = null;
+    bookmarks.clear();
+    bookmarkRepository.clearCache();
     await _syncGuestBookmarksAfterAuth(guestBookmarks, previousSession);
     notifyListeners();
   }
@@ -571,11 +599,15 @@ class AppState extends ChangeNotifier {
   /// One-click quick demo sign in for testing any of the 6 roles.
   Future<void> signInAsDemo(AppRole role) async {
     final previousSession = _session;
-    final guestBookmarks = Set<String>.from(bookmarks);
+    final wasGuestSession = previousSession == null || previousSession.isGuest;
+    final guestBookmarks =
+        wasGuestSession ? Set<String>.from(bookmarks) : const <String>{};
 
     final session = await authService.loginAsDemoRole(role);
     _session = session;
     profileError = null;
+    bookmarks.clear();
+    bookmarkRepository.clearCache();
 
     await _syncGuestBookmarksAfterAuth(guestBookmarks, previousSession);
     notifyListeners();
@@ -588,17 +620,35 @@ class AppState extends ChangeNotifier {
     bookmarkSyncError = null;
     lastSyncedBookmarkCount = 0;
 
-    if (guestBookmarks.isEmpty) {
-      lastBookmarkSyncSuccess = null;
+    final isDemo = _session?.accessToken?.startsWith('demo_mode_') == true;
+    if (isDemo && _session != null) {
+      final accountScope = _session!.userId;
+      final existingAccountIds =
+          await bookmarkRepository.loadLocalAccountBookmarks(accountScope);
+      bookmarks
+        ..clear()
+        ..addAll(existingAccountIds);
+      if (guestBookmarks.isNotEmpty) {
+        bookmarks.addAll(guestBookmarks);
+        await bookmarkRepository.saveLocalAccountBookmarks(
+            accountScope, bookmarks);
+        await bookmarkRepository.saveLocalGuestBookmarks(const <String>{});
+        lastBookmarkSyncSuccess = true;
+        lastSyncedBookmarkCount = guestBookmarks.length;
+      } else {
+        lastBookmarkSyncSuccess = null;
+      }
       return;
     }
 
-    final isDemo = _session?.accessToken?.startsWith('demo_mode_') == true;
-    if (isDemo) {
-      bookmarks.addAll(guestBookmarks);
-      await bookmarkRepository.saveLocalGuestBookmarks(const <String>{});
-      lastBookmarkSyncSuccess = true;
-      lastSyncedBookmarkCount = guestBookmarks.length;
+    if (guestBookmarks.isEmpty) {
+      try {
+        final serverIds = await bookmarkRepository.getBookmarks();
+        bookmarks
+          ..clear()
+          ..addAll(serverIds);
+      } catch (_) {}
+      lastBookmarkSyncSuccess = null;
       return;
     }
 
@@ -638,8 +688,19 @@ class AppState extends ChangeNotifier {
   Future<void> continueAsGuest() async {
     final session = await authService.startGuestSession();
     _session = session;
+    profileError = null;
+    bookmarks.clear();
+    bookmarkRepository.clearCache();
     final localGuest = await bookmarkRepository.loadLocalGuestBookmarks();
     bookmarks.addAll(localGuest);
+    final hasLiveGuestToken = _session?.accessToken != null &&
+        !ApiClient.isFakeLocalToken(_session?.accessToken);
+    if (hasLiveGuestToken) {
+      try {
+        final serverGuestIds = await bookmarkRepository.getBookmarks();
+        bookmarks.addAll(serverGuestIds);
+      } catch (_) {}
+    }
     notifyListeners();
   }
 
@@ -652,10 +713,10 @@ class AppState extends ChangeNotifier {
     lastBookmarkSyncSuccess = null;
     bookmarkSyncError = null;
     lastSyncedBookmarkCount = 0;
+    bookmarks.clear();
+    bookmarkRepository.clearCache();
     final localGuest = await bookmarkRepository.loadLocalGuestBookmarks();
-    bookmarks
-      ..clear()
-      ..addAll(localGuest);
+    bookmarks.addAll(localGuest);
     tab = 0;
     notifyListeners();
   }
@@ -833,13 +894,17 @@ class AppState extends ChangeNotifier {
     final isDemo = token?.startsWith('demo_mode_') == true;
     if (!loggedIn) {
       bookmarkRepository.saveLocalGuestBookmarks(bookmarks);
-      if (token != null && !token.startsWith('mock_guest_token_')) {
+      if (token != null && !ApiClient.isFakeLocalToken(token)) {
         unawaited(
           bookmarkRepository
               .toggleBookmark(id, deviceId: _session?.userId)
               .then<void>((_) {}, onError: (_) {}),
         );
       }
+    } else if (isDemo && _session != null) {
+      unawaited(
+        bookmarkRepository.saveLocalAccountBookmarks(_session!.userId, bookmarks),
+      );
     } else if (!isDemo) {
       unawaited(
         bookmarkRepository
@@ -849,6 +914,27 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
     return true;
+  }
+
+  /// Replace in-memory bookmark IDs cleanly (for example after syncing live bookmarks).
+  void replaceBookmarks(Iterable<String> ids) {
+    final next = ids.toSet();
+    if (next.length == bookmarks.length && next.containsAll(bookmarks)) return;
+    bookmarks
+      ..clear()
+      ..addAll(next);
+    notifyListeners();
+  }
+
+  /// Exact count of bookmarks currently visible in BookmarksScreen (Products + Docs + Stories).
+  int get visibleBookmarkCount {
+    final knownIds = <String>{
+      for (final p in productItems) p.id,
+      for (final p in products) p.id,
+      for (final d in getVisibleDocuments()) d.id,
+      for (final s in testimonials) s.id,
+    };
+    return bookmarks.where(knownIds.contains).length;
   }
 
   /// Merge multiple bookmark IDs and notify listeners if any new IDs were added.

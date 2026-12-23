@@ -124,10 +124,14 @@ class AuthService {
         return null;
       }
 
-      // Guest session does not need remote token validation
+      // Guest session does not need remote token validation,
+      // unless its stored token is a placeholder that never reached /auth/guest.
       if (session.isGuest) {
-        if (session.accessToken != null) {
+        if (session.accessToken != null &&
+            !ApiClient.isFakeLocalToken(session.accessToken)) {
           ApiClient().setAuthToken(session.accessToken);
+        } else {
+          ApiClient().setAuthToken(null);
         }
         return session;
       }
@@ -139,7 +143,7 @@ class AuthService {
         return null;
       }
 
-      // Set token for API calls
+      // Set token for API calls (ApiClient ignores fake local demo_mode_ strings)
       ApiClient().setAuthToken(token);
 
       if (validateWithServer && !token.startsWith('demo_mode_')) {
@@ -172,7 +176,7 @@ class AuthService {
         endpoint = '/users/me';
       }
 
-      final res = await ApiClient().get(endpoint, timeout: const Duration(seconds: 3));
+      final res = await ApiClient().get(endpoint, timeout: const Duration(seconds: 12));
 
       // If server explicitly rejected the token (401 Unauthorized or 403 Forbidden)
       if (res.statusCode == 401 || res.statusCode == 403) {
@@ -220,16 +224,18 @@ class AuthService {
       await prefs.setString(guestDeviceIdKey, deviceId);
     }
 
-    String guestToken = 'guest_token_$deviceId';
+    String? guestToken;
     try {
       final res = await ApiClient().post('/auth/guest', body: {
         'device_id': deviceId,
         'platform': 'ANDROID',
-      }, timeout: const Duration(seconds: 2));
+      }, timeout: const Duration(seconds: 20));
       if (res.isSuccess && res.data is Map) {
-        final token = res.data['access_token'] ?? res.data['token'];
-        if (token != null) {
-          guestToken = token.toString();
+        final dataMap = res.data as Map;
+        final tokensMap = dataMap['tokens'] is Map ? dataMap['tokens'] as Map : dataMap;
+        final token = tokensMap['access_token'] ?? dataMap['access_token'] ?? dataMap['token'];
+        if (token != null && token.toString().trim().isNotEmpty) {
+          guestToken = token.toString().trim();
         }
       }
     } catch (_) {}
@@ -237,7 +243,7 @@ class AuthService {
     ApiClient().setAuthToken(guestToken);
     final session = AuthSession.guest(
       deviceId: deviceId,
-      accessToken: guestToken,
+      accessToken: guestToken ?? 'guest_token_$deviceId',
     );
     await saveSession(session);
     return session;
@@ -274,7 +280,7 @@ class AuthService {
     final res = await ApiClient().post(endpoint, body: {
       'email': cleanEmail,
       'password': password,
-    }, timeout: const Duration(seconds: 4));
+    }, timeout: const Duration(seconds: 20));
 
     if (!res.isSuccess) {
       final status = res.statusCode;
@@ -323,6 +329,14 @@ class AuthService {
 
     final userObj = data['user'] ?? data['admin'];
     if (userObj is Map) {
+      if (role == AppRole.employee &&
+          userObj.containsKey('is_employee') &&
+          userObj['is_employee'] == false) {
+        throw const AuthException(
+          'Employee portal access is not enabled for this account. Ask a Super Admin to approve your Employee entitlement.',
+          statusCode: 403,
+        );
+      }
       userId = userObj['id']?.toString();
       displayName = userObj['display_name']?.toString() ??
                     userObj['name']?.toString() ??
@@ -416,7 +430,7 @@ class AuthService {
       final res = await ApiClient().post(
         refreshPath,
         body: {'refresh_token': session.refreshToken},
-        timeout: const Duration(seconds: 4),
+        timeout: const Duration(seconds: 15),
       );
       if (!res.isSuccess || res.data is! Map) {
         if (res.statusCode == 401 || res.statusCode == 403) {

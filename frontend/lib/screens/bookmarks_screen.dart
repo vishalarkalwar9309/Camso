@@ -54,11 +54,33 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
 
     try {
       final deviceId = state.loggedIn ? null : state.session?.userId;
-      final items = await state.bookmarkRepository.getBookmarkedProducts(
-        deviceId: deviceId,
-      );
+      final isDemo = state.session?.accessToken?.startsWith('demo_mode_') == true;
+      final items = isDemo
+          ? const <Product>[]
+          : await state.bookmarkRepository.getBookmarkedProducts(
+              deviceId: deviceId,
+            );
+      if (!isDemo && state.loggedIn) {
+        final serverIds = await state.bookmarkRepository.getBookmarks(
+          isAuthenticated: true,
+          deviceId: deviceId,
+        );
+        if (!mounted) return;
+        final validIds = <String>{
+          ...items.map((p) => p.id),
+          ...serverIds.where(
+            (id) =>
+                state.getVisibleDocuments().any((d) => d.id == id) ||
+                testimonials.any((t) => t.id == id) ||
+                state.productItems.any((p) => p.id == id) ||
+                products.any((p) => p.id == id),
+          ),
+        };
+        state.replaceBookmarks(validIds);
+      } else if (items.isNotEmpty) {
+        state.addBookmarkIds(items.map((p) => p.id));
+      }
       if (!mounted) return;
-      state.addBookmarkIds(items.map((p) => p.id));
       setState(() {
         _liveBookmarkedProducts = items;
         _isLoading = false;

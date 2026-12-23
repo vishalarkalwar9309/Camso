@@ -25,6 +25,7 @@ class BookmarkException implements Exception {
 /// - POST   /api/v1/bookmarks/sync   { guest_token }
 class BookmarkRepository {
   static const String localGuestBookmarksKey = 'camso_guest_bookmarks';
+  static const String localAccountBookmarksPrefix = 'camso_bookmarks_';
 
   final ApiClient _apiClient;
 
@@ -34,20 +35,41 @@ class BookmarkRepository {
 
   Set<String> get currentIds => Set.unmodifiable(_bookmarkedIds);
 
+  void clearCache() {
+    _bookmarkedIds.clear();
+  }
+
   Future<Set<String>> loadLocalGuestBookmarks() async {
+    return loadLocalAccountBookmarks(localGuestBookmarksKey, rawKey: true);
+  }
+
+  Future<void> saveLocalGuestBookmarks(Set<String> ids) async {
+    await saveLocalAccountBookmarks(localGuestBookmarksKey, ids, rawKey: true);
+  }
+
+  Future<Set<String>> loadLocalAccountBookmarks(
+    String scopeKey, {
+    bool rawKey = false,
+  }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final list = prefs.getStringList(localGuestBookmarksKey) ?? const <String>[];
+      final key = rawKey ? scopeKey : '$localAccountBookmarksPrefix$scopeKey';
+      final list = prefs.getStringList(key) ?? const <String>[];
       return list.where((e) => e.trim().isNotEmpty).toSet();
     } catch (_) {
       return <String>{};
     }
   }
 
-  Future<void> saveLocalGuestBookmarks(Set<String> ids) async {
+  Future<void> saveLocalAccountBookmarks(
+    String scopeKey,
+    Set<String> ids, {
+    bool rawKey = false,
+  }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(localGuestBookmarksKey, ids.toList());
+      final key = rawKey ? scopeKey : '$localAccountBookmarksPrefix$scopeKey';
+      await prefs.setStringList(key, ids.toList());
     } catch (_) {}
   }
 
@@ -73,8 +95,14 @@ class BookmarkRepository {
 
       for (final item in items) {
         if (item is Map) {
-          final pid = item['product_id'] ?? item['productId'] ?? item['id'];
-          if (pid != null) _bookmarkedIds.add(pid.toString());
+          final targetId = item['product_id'] ??
+              item['productId'] ??
+              item['document_id'] ??
+              item['documentId'] ??
+              item['testimonial_id'] ??
+              item['testimonialId'] ??
+              item['id'];
+          if (targetId != null) _bookmarkedIds.add(targetId.toString());
         }
       }
       return Set<String>.from(_bookmarkedIds);

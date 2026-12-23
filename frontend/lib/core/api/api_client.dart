@@ -53,6 +53,15 @@ class ApiClient {
   Future<String?> Function()? _onUnauthorizedRefresh;
   Future<String?>? _refreshInFlight;
 
+  static bool isFakeLocalToken(String? token) {
+    if (token == null || token.trim().isEmpty) return false;
+    final t = token.trim();
+    return t.startsWith('demo_mode_') ||
+        t.startsWith('guest_token_') ||
+        t.startsWith('mock_guest_token_') ||
+        t.startsWith('mock_');
+  }
+
   void setAuthToken(String? token) {
     _authToken = token;
   }
@@ -112,7 +121,9 @@ class ApiClient {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
     };
-    if (_authToken != null && _authToken!.isNotEmpty) {
+    if (_authToken != null &&
+        _authToken!.isNotEmpty &&
+        !isFakeLocalToken(_authToken)) {
       headers['Authorization'] = 'Bearer $_authToken';
     }
     if (customHeaders != null) {
@@ -147,9 +158,7 @@ class ApiClient {
         !_isAuthLifecyclePath(path) &&
         _authToken != null &&
         _authToken!.isNotEmpty &&
-        !_authToken!.startsWith('demo_mode_') &&
-        !_authToken!.startsWith('guest_token_') &&
-        !_authToken!.startsWith('mock_guest_token_')) {
+        !isFakeLocalToken(_authToken)) {
       final newToken = await _attemptTokenRefresh();
       if (newToken != null && newToken.isNotEmpty) {
         _authToken = newToken;
@@ -164,7 +173,7 @@ class ApiClient {
     String path, {
     Map<String, String>? queryParams,
     Map<String, String>? headers,
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = const Duration(seconds: 25),
   }) async {
     try {
       final uri = _buildUri(path, queryParams);
@@ -184,7 +193,7 @@ class ApiClient {
     String path, {
     dynamic body,
     Map<String, String>? headers,
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = const Duration(seconds: 25),
   }) async {
     try {
       final uri = _buildUri(path);
@@ -207,7 +216,7 @@ class ApiClient {
     String path, {
     dynamic body,
     Map<String, String>? headers,
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = const Duration(seconds: 25),
   }) async {
     try {
       final uri = _buildUri(path);
@@ -230,7 +239,7 @@ class ApiClient {
     String path, {
     dynamic body,
     Map<String, String>? headers,
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = const Duration(seconds: 25),
   }) async {
     try {
       final uri = _buildUri(path);
@@ -252,7 +261,7 @@ class ApiClient {
   Future<ApiResponse<dynamic>> delete(
     String path, {
     Map<String, String>? headers,
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = const Duration(seconds: 25),
   }) async {
     try {
       final uri = _buildUri(path);

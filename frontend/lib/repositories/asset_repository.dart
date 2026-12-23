@@ -63,6 +63,24 @@ class AssetRepository {
       );
     }
 
+    // Public/guest users or unauthenticated callers can still browse public brand logos
+    if (res.statusCode == 401 &&
+        (category == null || category == AssetCategory.logos)) {
+      final publicRes = await _apiClient.get('/assets/logos');
+      if (publicRes.isSuccess) {
+        var logos = _extractAssetsList(publicRes.data);
+        final needle = query?.trim().toLowerCase() ?? '';
+        if (needle.isNotEmpty) {
+          logos = logos
+              .where((a) =>
+                  a.title.toLowerCase().contains(needle) ||
+                  a.description.toLowerCase().contains(needle))
+              .toList();
+        }
+        return AssetLibraryResult(assets: logos);
+      }
+    }
+
     if (res.statusCode == 404 || res.statusCode == 501) {
       return const AssetLibraryResult(
         assets: [],
@@ -74,8 +92,7 @@ class AssetRepository {
 
     if (res.statusCode == 401 || res.statusCode == 403) {
       throw AssetException(
-        res.errorMessage ??
-            'Access restricted. Sign in with an approved partner or employee account.',
+        'Access restricted. Sign in with an approved partner or employee account.',
         statusCode: res.statusCode,
       );
     }

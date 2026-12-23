@@ -94,7 +94,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   ) {
     final bookmarkCountText = state.trFormat(
       'prof_items_count',
-      {'count': '${state.bookmarks.length}'},
+      {'count': '${state.visibleBookmarkCount}'},
     );
 
     return Scaffold(
@@ -522,7 +522,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Expanded(
                           child: _statCard(
                             context,
-                            value: state.bookmarks.length.toString(),
+                            value: state.visibleBookmarkCount.toString(),
                             label: state.tr('prof_bookmarks_stat'),
                             onTap: () {
                               Navigator.push(
@@ -635,7 +635,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             _MenuItem(
                               label: state.tr('prof_bookmarks'),
-                              value: '${state.bookmarks.length}',
+                              value: '${state.visibleBookmarkCount}',
                               screen: 'bookmarks',
                             ),
                             _MenuItem(
@@ -992,15 +992,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
       onTap: () {
         if (role == AppRole.guest) {
           state.continueAsGuest();
-        } else {
-          state.signInAsDemo(role);
-        }
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              state.trFormat('prof_switched_role', {'role': role.label}),
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                state.trFormat('prof_switched_role', {'role': role.label}),
+              ),
+              duration: const Duration(seconds: 1),
             ),
-            duration: const Duration(seconds: 1),
+          );
+          return;
+        }
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => LoginScreen(initialRole: role),
           ),
         );
       },

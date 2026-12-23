@@ -9,7 +9,14 @@ import '../theme/typography.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final AppRole? initialRole;
+  final bool initialEndUser;
+
+  const LoginScreen({
+    super.key,
+    this.initialRole,
+    this.initialEndUser = false,
+  });
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -32,7 +39,10 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    _applyDemoAccount(AppRole.dealer);
+    _applyDemoAccount(
+      widget.initialRole ?? AppRole.dealer,
+      endUser: widget.initialEndUser,
+    );
   }
 
   void _applyDemoAccount(AppRole role, {bool endUser = false}) {
@@ -521,8 +531,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
                   const SizedBox(height: 16),
 
-                  // Quick Direct Login Shortcut (demo roles only)
-                  if (showCredentials && !isEndUserMode)
+                  // Guest continuation remains available without credentials; partner/employee roles must authenticate via /auth/login
+                  if (selectedRole == AppRole.guest && !isEndUserMode)
                     OutlinedButton.icon(
                       onPressed: loading
                           ? null

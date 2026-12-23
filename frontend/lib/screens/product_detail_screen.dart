@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../core/analytics/analytics_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../components/document_card.dart';
 import '../core/auth/bookmark_guard.dart';
+import '../core/utils/ui_feedback.dart';
+import '../models/app_role.dart';
 import '../models/document.dart';
 import '../models/product.dart';
 import '../models/product_availability.dart';
@@ -42,6 +45,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
   ProductAvailability? _availability;
   bool _availabilityLoading = false;
+  bool _availabilityAuthRequired = false;
   String? _availabilityError;
 
   final List<String> tabs = [
@@ -118,9 +122,39 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         : _currentProduct.pid;
     if (identifier.isEmpty) return;
 
+    if (widget.repository == null) {
+      AppState? appState;
+      try {
+        appState = context.read<AppState>();
+      } catch (_) {
+        appState = null;
+      }
+      if (appState != null) {
+        final isDemo =
+            appState.session?.accessToken?.startsWith('demo_mode_') == true;
+        final canQueryAvailability = appState.loggedIn &&
+            !isDemo &&
+            (appState.role == AppRole.dealer ||
+                appState.role == AppRole.distributor ||
+                appState.role == AppRole.oemPartner ||
+                appState.role == AppRole.employee ||
+                appState.role == AppRole.admin);
+        if (!canQueryAvailability) {
+          if (!mounted) return;
+          setState(() {
+            _availabilityLoading = false;
+            _availabilityAuthRequired = true;
+            _availabilityError = null;
+          });
+          return;
+        }
+      }
+    }
+
     if (!mounted) return;
     setState(() {
       _availabilityLoading = true;
+      _availabilityAuthRequired = false;
       _availabilityError = null;
     });
 
@@ -133,10 +167,21 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         }
         _availabilityLoading = false;
       });
+    } on ProductException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (e.statusCode == 401 || e.statusCode == 403) {
+          _availabilityAuthRequired = true;
+          _availabilityError = null;
+        } else {
+          _availabilityError = CamsoFeedback.sanitizeError(e);
+        }
+        _availabilityLoading = false;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _availabilityError = e.toString();
+        _availabilityError = CamsoFeedback.sanitizeError(e);
         _availabilityLoading = false;
       });
     }
@@ -161,7 +206,20 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       if (product.categoryName.isNotEmpty) 'Category: ${product.categoryName}',
       if (product.size.isNotEmpty && product.size != 'Standard')
         'Size: ${product.size}',
-    ].join(' | ');
+    ].join('\n');
+    try {
+      final result = await SharePlus.instance.share(
+        ShareParams(
+          text: summary,
+          subject: product.name,
+        ),
+      );
+      if (result.status != ShareResultStatus.unavailable) {
+        return;
+      }
+    } catch (_) {
+      // Fall back to clipboard when native share sheet is unavailable.
+    }
     await Clipboard.setData(ClipboardData(text: summary));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -916,6 +974,51 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             Text(
               'Checking stock and distributor availability...',
               style: AppTypography.body(13, color: AppColors.body),
+            )
+          else if (_availabilityAuthRequired && _availability == null)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.bg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.lock_outline,
+                          size: 18, color: AppColors.blue),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Partner & Employee Access',
+                        style: AppTypography.body(
+                          13,
+                          color: AppColors.blue,
+                          weight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Sign in with a CAMSO partner or employee account to view live warehouse stock and delivery timelines.',
+                    style: AppTypography.body(12, color: AppColors.body),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.pushNamed(context, '/login'),
+                    icon: const Icon(Icons.login, size: 16),
+                    label: const Text('Sign In'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.blue,
+                      side: const BorderSide(color: AppColors.blue),
+                    ),
+                  ),
+                ],
+              ),
             )
           else if (_availabilityError != null && _availability == null)
             Column(

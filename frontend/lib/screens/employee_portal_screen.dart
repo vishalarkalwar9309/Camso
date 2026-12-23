@@ -35,7 +35,9 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen> {
     super.didChangeDependencies();
     final state = context.watch<AppState>();
     if (state.isRoleLoading) return;
-    final isAuthorized = state.permissions.canViewInternalResources;
+    final isDemo = state.session?.accessToken?.startsWith('demo_mode_') == true;
+    final isAuthorized =
+        state.permissions.canViewInternalResources && !isDemo;
     if (isAuthorized && !_hasLoaded && !_isLoading) {
       _hasLoaded = true;
       _loadEmployeeResources();
@@ -299,19 +301,36 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Unable to sync remote employee CMS resources. Showing application documents.',
+                    _errorMessage!,
                     style: AppTypography.body(11,
                         color: const Color(0xFF92400E)),
                   ),
                 ),
                 TextButton(
-                  onPressed: () => _refreshAll(state),
+                  onPressed: () {
+                    final lower = _errorMessage!.toLowerCase();
+                    if (lower.contains('token') ||
+                        lower.contains('unauthorized') ||
+                        lower.contains('sign in') ||
+                        lower.contains('employee')) {
+                      Navigator.pushNamed(context, '/login');
+                      return;
+                    }
+                    _refreshAll(state);
+                  },
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text('Retry', style: TextStyle(fontSize: 11)),
+                  child: Text(
+                    (_errorMessage!.toLowerCase().contains('token') ||
+                            _errorMessage!.toLowerCase().contains('unauthorized') ||
+                            _errorMessage!.toLowerCase().contains('sign in'))
+                        ? 'Sign In'
+                        : 'Retry',
+                    style: const TextStyle(fontSize: 11),
+                  ),
                 ),
               ],
             ),

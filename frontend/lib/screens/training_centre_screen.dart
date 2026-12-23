@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../components/training_question_widgets.dart';
 import '../core/utils/ui_feedback.dart';
 import '../models/training.dart';
 import '../repositories/training_repository.dart';
 import '../services/document_download_service.dart';
+import '../state/app_state.dart';
 import '../theme/colors.dart';
 import '../theme/typography.dart';
 import 'certifications_screen.dart';
@@ -69,6 +71,19 @@ class _TrainingCentreScreenState extends State<TrainingCentreScreen>
   }
 
   Future<void> _loadDashboard() async {
+    final state = context.read<AppState>();
+    final isDemo =
+        state.session?.accessToken?.startsWith('demo_mode_') == true;
+    if (isDemo) {
+      setState(() {
+        _loading = false;
+        _integrationPending = false;
+        _errorMessage =
+            'Sign in with a CAMSO partner or employee account to access training modules and certifications.';
+      });
+      return;
+    }
+
     setState(() {
       _loading = true;
       _integrationPending = false;
@@ -86,8 +101,14 @@ class _TrainingCentreScreenState extends State<TrainingCentreScreen>
       });
     } catch (e) {
       if (!mounted) return;
+      final lower = e.toString().toLowerCase();
       setState(() {
-        _errorMessage = CamsoFeedback.sanitizeError(e);
+        _errorMessage = (lower.contains('401') ||
+                lower.contains('403') ||
+                lower.contains('access token') ||
+                lower.contains('unauthorized'))
+            ? 'Sign in with a CAMSO partner or employee account to access training modules and certifications.'
+            : CamsoFeedback.sanitizeError(e);
         _loading = false;
       });
     }
@@ -234,16 +255,28 @@ class _TrainingCentreScreenState extends State<TrainingCentreScreen>
                 style: AppTypography.body(13, color: AppColors.textSubtle),
               ),
               const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: _loadDashboard,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Retry'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.blue,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
+              if (_errorMessage!.toLowerCase().contains('sign in'))
+                ElevatedButton.icon(
+                  onPressed: () => Navigator.pushNamed(context, '/login'),
+                  icon: const Icon(Icons.login, size: 16),
+                  label: const Text('Sign In'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.blue,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                  ),
+                )
+              else
+                ElevatedButton.icon(
+                  onPressed: _loadDashboard,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Retry'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.blue,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                  ),
                 ),
-              ),
             ],
           ),
         ),

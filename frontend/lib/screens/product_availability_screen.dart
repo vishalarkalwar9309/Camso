@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../components/availability_widgets.dart';
 import '../core/utils/ui_feedback.dart';
+import '../models/app_role.dart';
 import '../models/product.dart';
 import '../models/product_availability.dart';
 import '../repositories/product_repository.dart';
@@ -35,6 +36,7 @@ class _ProductAvailabilityScreenState extends State<ProductAvailabilityScreen> {
 
   ProductAvailability? _availability;
   bool _loading = false;
+  bool _authRequired = false;
   String? _errorMessage;
 
   @override
@@ -45,8 +47,31 @@ class _ProductAvailabilityScreenState extends State<ProductAvailabilityScreen> {
   }
 
   Future<void> _refreshAvailability() async {
+    if (widget.repository == null) {
+      final appState = context.read<AppState>();
+      final isDemo =
+          appState.session?.accessToken?.startsWith('demo_mode_') == true;
+      final canQueryAvailability = appState.loggedIn &&
+          !isDemo &&
+          (appState.role == AppRole.dealer ||
+              appState.role == AppRole.distributor ||
+              appState.role == AppRole.oemPartner ||
+              appState.role == AppRole.employee ||
+              appState.role == AppRole.admin);
+      if (!canQueryAvailability) {
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _authRequired = true;
+          _errorMessage = null;
+        });
+        return;
+      }
+    }
+
     setState(() {
       _loading = true;
+      _authRequired = false;
       _errorMessage = null;
     });
 
@@ -62,6 +87,17 @@ class _ProductAvailabilityScreenState extends State<ProductAvailabilityScreen> {
           _availability = fetched;
         }
         _loading = false;
+      });
+    } on ProductException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        if (e.statusCode == 401 || e.statusCode == 403) {
+          _authRequired = true;
+          _errorMessage = null;
+        } else if (_availability == null) {
+          _errorMessage = CamsoFeedback.sanitizeError(e);
+        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -111,18 +147,27 @@ class _ProductAvailabilityScreenState extends State<ProductAvailabilityScreen> {
                       ],
                     ),
                   )
-                : _errorMessage != null && avail == null
+                : (_authRequired || _errorMessage != null) && avail == null
                     ? Center(
                         child: Padding(
                           padding: const EdgeInsets.all(24),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.error_outline,
-                                  size: 46, color: AppColors.textSubtle),
+                              Icon(
+                                _authRequired
+                                    ? Icons.lock_outline
+                                    : Icons.error_outline,
+                                size: 46,
+                                color: _authRequired
+                                    ? AppColors.blue
+                                    : AppColors.textSubtle,
+                              ),
                               const SizedBox(height: 12),
                               Text(
-                                _errorMessage!,
+                                _authRequired
+                                    ? 'Sign in with a CAMSO partner or employee account to view live warehouse stock and delivery timelines.'
+                                    : _errorMessage!,
                                 textAlign: TextAlign.center,
                                 style: AppTypography.body(
                                   13,
@@ -131,9 +176,16 @@ class _ProductAvailabilityScreenState extends State<ProductAvailabilityScreen> {
                               ),
                               const SizedBox(height: 16),
                               ElevatedButton.icon(
-                                onPressed: _refreshAvailability,
-                                icon: const Icon(Icons.refresh, size: 16),
-                                label: const Text('Retry'),
+                                onPressed: _authRequired
+                                    ? () =>
+                                        Navigator.pushNamed(context, '/login')
+                                    : _refreshAvailability,
+                                icon: Icon(
+                                  _authRequired ? Icons.login : Icons.refresh,
+                                  size: 16,
+                                ),
+                                label:
+                                    Text(_authRequired ? 'Sign In' : 'Retry'),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppColors.blue,
                                   foregroundColor: Colors.white,
